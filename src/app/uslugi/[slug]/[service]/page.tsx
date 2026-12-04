@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button";
 import { JsonLd } from "@/components/seo/json-ld";
 import { Reveal } from "@/components/reactbits/reveal";
 import { BlurText } from "@/components/reactbits/blur-text";
-import { getServiceCatalog, getServiceDetail } from "@/lib/data/service-catalog";
+import { getServiceDetail } from "@/lib/data/service-catalog";
 import { siteConfig } from "@/lib/site";
 import { breadcrumbSchema, faqSchema } from "@/lib/schema";
 import { formatAmount } from "@/lib/booking/price";
-import { cn, slugify } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { SERVICE_CONTENT } from "@/lib/data/service-content";
 import { fillPrices } from "@/lib/seo/price-tokens";
 import { fillBooking, phoneOnlyCopy } from "@/lib/seo/booking-copy";
@@ -23,28 +23,12 @@ interface Params {
   params: Promise<{ slug: string; service: string }>;
 }
 
-export async function generateStaticParams() {
-  // DB може да е недостъпна на build-time (напр. Vercel preview build без
-  // DATABASE_URL) → не чупим build-а, рендираме on-demand вместо това.
-  try {
-    const cats = await getServiceCatalog();
-    const out: { slug: string; service: string }[] = [];
-    for (const c of cats) {
-      for (const g of c.groups) {
-        for (const i of g.items) {
-          const s = slugify(i.name);
-          if (SERVICE_CONTENT[s]) out.push({ slug: c.slug, service: s });
-        }
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
+export function generateStaticParams() {
+  // Страниците на услуги се кешират при първо отваряне с актуални данни.
+  return [];
 }
 
-// On-demand за URL-и извън прегенерираните (вкл. когато build няма DB). Невалидни
-// услуги → notFound() в самата страница (SERVICE_CONTENT + getServiceDetail guard).
+// Всяка услуга се проверява при заявката срещу каталога и съдържанието.
 export const dynamicParams = true;
 
 // Промоцията до цената (№11) тръгва и свършва по дата: страницата се опреснява на 10 минути.

@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     optimizePackageImports: ["lucide-react", "motion"],
+    // Пререндерираните страници четат от PostgreSQL. Ограничаваме заявките
+    // при компилация, за да не изтича времето на заявките в общия pool.
+    staticGenerationMaxConcurrency: 2,
     // По подразбиране server action приема до 1 MB → снимка от телефона падаше с
     // „Грешка при качване.“. 6 MB покрива 5 MB файл + обвивката на формата.
     serverActions: { bodySizeLimit: "6mb" },
