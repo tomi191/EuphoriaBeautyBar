@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Plus } from "lucide-react";
-import { db } from "@/lib/db";
+import { db, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/admin/page-header";
@@ -11,6 +12,7 @@ import { ServiceImageDialog } from "@/components/admin/service-image-dialog";
 import { getServiceImages } from "@/lib/images/service-image-storage";
 import { serviceImageFor } from "@/lib/booking/length-icon";
 import { DeleteButton } from "@/components/admin/delete-button";
+import { ServiceSelection, SelectService, SelectAllServices } from "@/components/admin/service-selection";
 import { deleteServiceItem } from "@/lib/actions/service-items";
 import { formatAmount } from "@/lib/booking/price";
 
@@ -34,13 +36,19 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
   const category = await db.query.serviceCategories.findFirst({ where: (c, { eq }) => eq(c.id, id) });
   if (!category) notFound();
 
-  const [items, images] = await Promise.all([
+  const [items, images, campaignLinks] = await Promise.all([
     db.query.serviceItems.findMany({
       where: (i, { eq }) => eq(i.categoryId, id),
       orderBy: (i, { asc }) => [asc(i.groupTitle), asc(i.sortOrder)],
     }),
     getServiceImages(),
+    db.selectDistinct({ id: schema.campaignServices.serviceItemId })
+      .from(schema.campaignServices)
+      .innerJoin(schema.serviceItems, eq(schema.serviceItems.id, schema.campaignServices.serviceItemId))
+      .where(eq(schema.serviceItems.categoryId, id)),
   ]);
+  const restrictedIds = new Set(campaignLinks.map((item) => item.id));
+  const selectableIds = items.filter((item) => !restrictedIds.has(item.id)).map((item) => item.id);
   const priceRows = items.map(({ id, name, groupTitle, price, priceMax, priceFrom, currency, bookableOnline }) =>
     ({ id, name, groupTitle, price, priceMax, priceFrom, currency, bookableOnline }));
 
@@ -71,10 +79,12 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
         }
       />
 
-      <div className="overflow-hidden rounded-2xl border border-border bg-background">
+      <ServiceSelection categoryId={category.id} categoryTitle={category.title} selectableIds={selectableIds}
+        hasRestricted={restrictedIds.size > 0}>
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10"><SelectAllServices /></TableHead>
               <TableHead>Група</TableHead>
               <TableHead className="min-w-44">Услуга</TableHead>
               <TableHead>Цена</TableHead>
@@ -88,6 +98,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
               const del = deleteServiceItem.bind(null, i.id);
               return (
                 <TableRow key={i.id} className="group">
+                  <TableCell><SelectService id={i.id} name={i.name} /></TableCell>
                   <TableCell className="whitespace-normal text-xs uppercase tracking-wider text-muted-foreground">{i.groupTitle}</TableCell>
                   <TableCell className="min-w-44 whitespace-normal font-medium">
                     <div className="flex items-center gap-2">
@@ -98,6 +109,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                       <span>
                         {i.name}
                         {!i.bookableOnline && <span className="block text-xs font-normal text-muted-foreground">Скрита от сайта</span>}
+                        {restrictedIds.has(i.id) && <span className="block text-xs font-normal text-muted-foreground">Свързана с промоция</span>}
                       </span>
                     </div>
                   </TableCell>
@@ -130,7 +142,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                         defaultOpen={edit === i.id}
                         trigger={<Button variant="outline" size="sm">Редакция</Button>}
                       />
-                      <DeleteButton action={del} />
+                      {!restrictedIds.has(i.id) && <DeleteButton action={del} />}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -138,14 +150,14 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
             })}
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-12 text-center text-muted-foreground">
                   Все още няма услуги в тази категория.
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
-      </div>
+      </ServiceSelection>
     </>
   );
 }
