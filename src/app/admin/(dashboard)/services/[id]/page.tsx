@@ -6,9 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/admin/page-header";
 import { ServiceItemForm } from "@/components/admin/service-item-form";
+import { PriceListImport } from "@/components/admin/price-list-import";
+import { ServiceImageDialog } from "@/components/admin/service-image-dialog";
+import { getServiceImages } from "@/lib/images/service-image-storage";
+import { serviceImageFor } from "@/lib/booking/length-icon";
 import { DeleteButton } from "@/components/admin/delete-button";
 import { deleteServiceItem } from "@/lib/actions/service-items";
 import { formatAmount } from "@/lib/booking/price";
+
+export const maxDuration = 120;
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -28,10 +34,15 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
   const category = await db.query.serviceCategories.findFirst({ where: (c, { eq }) => eq(c.id, id) });
   if (!category) notFound();
 
-  const items = await db.query.serviceItems.findMany({
-    where: (i, { eq }) => eq(i.categoryId, id),
-    orderBy: (i, { asc }) => [asc(i.groupTitle), asc(i.sortOrder)],
-  });
+  const [items, images] = await Promise.all([
+    db.query.serviceItems.findMany({
+      where: (i, { eq }) => eq(i.categoryId, id),
+      orderBy: (i, { asc }) => [asc(i.groupTitle), asc(i.sortOrder)],
+    }),
+    getServiceImages(),
+  ]);
+  const priceRows = items.map(({ id, name, groupTitle, price, priceMax, priceFrom, currency }) =>
+    ({ id, name, groupTitle, price, priceMax, priceFrom, currency }));
 
   const groupTitles = Array.from(new Set(items.map((i) => i.groupTitle)));
 
@@ -45,15 +56,18 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
         title={category.title}
         subtitle={`${items.length} услуги · на сайта: /uslugi/${category.slug}`}
         action={
-          <ServiceItemForm
-            categoryId={category.id}
-            groupTitles={groupTitles}
-            trigger={
-              <Button className="bg-foreground text-background hover:bg-foreground/90">
-                <Plus className="size-4" /> Нова услуга
-              </Button>
-            }
-          />
+          <div className="flex flex-wrap gap-2">
+            <PriceListImport categoryId={category.id} items={priceRows} groups={groupTitles} />
+            <ServiceItemForm
+              categoryId={category.id}
+              groupTitles={groupTitles}
+              trigger={
+                <Button className="bg-foreground text-background hover:bg-foreground/90">
+                  <Plus className="size-4" /> Нова услуга
+                </Button>
+              }
+            />
+          </div>
         }
       />
 
@@ -75,7 +89,15 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
               return (
                 <TableRow key={i.id} className="group">
                   <TableCell className="whitespace-normal text-xs uppercase tracking-wider text-muted-foreground">{i.groupTitle}</TableCell>
-                  <TableCell className="min-w-44 whitespace-normal font-medium">{i.name}</TableCell>
+                  <TableCell className="min-w-44 whitespace-normal font-medium">
+                    <div className="flex items-center gap-2">
+                      {images[i.id] && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={images[i.id]} alt="" loading="lazy" className="size-9 shrink-0 rounded-md object-cover" />
+                      )}
+                      {i.name}
+                    </div>
+                  </TableCell>
                   <TableCell className="font-display text-base font-medium">
                     {i.priceFrom && <span className="text-xs text-muted-foreground">от </span>}
                     {formatAmount(i.price)}
@@ -97,6 +119,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap sticky right-0 z-[1] bg-background group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] shadow-[-10px_0_10px_-10px_rgba(0,0,0,0.18)] lg:shadow-none">
                     <div className="flex justify-end gap-1">
+                      <ServiceImageDialog serviceId={i.id} name={i.name} currentImage={images[i.id] ?? serviceImageFor(i.name, i.groupTitle)} />
                       <ServiceItemForm
                         categoryId={category.id}
                         groupTitles={groupTitles}

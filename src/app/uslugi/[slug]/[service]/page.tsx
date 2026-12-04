@@ -65,7 +65,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     openGraph: {
       title: content.metaTitle,
       description,
-      images: [`/images/services/unique/${service}.webp`],
+      images: [detail.item.imageUrl ?? `/images/services/unique/${service}.webp`],
     },
   };
 }
@@ -81,7 +81,7 @@ export default async function ServiceDetailPage({ params }: Params) {
   const promos = (await loadRunningCampaigns().catch(() => [])).filter((c) =>
     c.services.some((s) => s.categorySlug === slug && s.name === item.name),
   );
-  const img = `/images/services/unique/${service}.webp`;
+  const img = item.imageUrl ?? `/images/services/unique/${service}.webp`;
   const url = `${siteConfig.url}/uslugi/${slug}/${service}`;
   const priceCurrency = item.currency === "€" ? "EUR" : "BGN";
   const priceLabel = `${item.priceFrom ? "от " : ""}${formatAmount(item.price)} ${item.currency}`;

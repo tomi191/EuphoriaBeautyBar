@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidateCatalog } from "@/lib/data/revalidate-catalog";
 import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
@@ -41,22 +41,6 @@ function parseInput(input: ServiceItemInput) {
 
 export type ServiceItemInput = z.infer<typeof serviceItemSchema>;
 
-/** Опреснява всички места, които показват цени/услуги от каталога. */
-function revalidateCatalog() {
-  revalidatePath("/admin/services");
-  revalidatePath("/uslugi");
-  revalidatePath("/uslugi/[slug]", "page");
-  // Статичните landing-и рендират цени от каталога — иначе замръзват до deploy.
-  revalidatePath("/uslugi/boyadisvane-na-kosa-varna");
-  revalidatePath("/uslugi/kichuri-varna");
-  revalidatePath("/uslugi/balayazh-varna");
-  revalidatePath("/uslugi/pochistvane-na-litse-varna");
-  revalidatePath("/uslugi/kola-maska-varna");
-  revalidatePath("/uslugi/vezhdi-i-migli-varna");
-  revalidatePath("/"); // home — featured services
-  revalidatePath("/zapazi-chas"); // онлайн записване
-}
-
 export async function createServiceItem(input: ServiceItemInput): Promise<SaveResult> {
   const session = await requireAdmin();
   const parsed = parseInput(input);
@@ -72,7 +56,7 @@ export async function createServiceItem(input: ServiceItemInput): Promise<SaveRe
       sortOrder: 0,
     }),
   );
-  revalidateCatalog();
+  revalidateCatalog(data.categoryId);
   return { ok: true };
 }
 
@@ -92,7 +76,7 @@ export async function updateServiceItem(id: string, input: ServiceItemInput): Pr
       })
       .where(eq(schema.serviceItems.id, id)),
   );
-  revalidateCatalog();
+  revalidateCatalog(data.categoryId);
   return { ok: true };
 }
 

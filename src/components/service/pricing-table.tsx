@@ -30,16 +30,17 @@ export function PricingTable({ groups, hideHeader = false, categorySlug }: Prici
             )}
             <ul className="divide-y divide-border/40">
               {group.items.map((item) => {
+                const image = item.imageUrl ?? serviceImageFor(item.name, group.title);
                 const detailSlug = slugify(item.name);
                 const detailHref =
                   categorySlug && SERVICE_CONTENT[detailSlug] ? `/uslugi/${categorySlug}/${detailSlug}` : null;
                 return (
                   <li key={item.name} className="flex flex-wrap items-baseline gap-x-4 py-4">
                     <span className="flex items-center gap-3">
-                      {serviceImageFor(item.name, group.title) && (
+                      {image && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={serviceImageFor(item.name, group.title)!}
+                          src={image}
                           alt={item.name}
                           loading="lazy"
                           decoding="async"

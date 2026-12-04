@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { listPublicGalleryImages } from "@/lib/data/public-gallery";
+import { getServiceImages } from "@/lib/images/service-image-storage";
+import { serviceImageFor } from "@/lib/booking/length-icon";
 import { publicPricesByItem } from "@/lib/data/service-catalog";
 import { KIND_BY_SLUG } from "@/lib/booking/kind";
 import { getClosedDates } from "@/lib/booking/closures";
@@ -29,7 +31,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   // ?promo=&specialist=&usluga= от картата на промоцията; ?usluga= сам от галерията отваря записа с избраната услуга.
   const sp = await searchParams;
   const param = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).slice(0, 40) : null);
-  const [cats, items, activeResources, gallery, offerings, running] = await Promise.all([
+  const [cats, items, activeResources, gallery, offerings, running, images] = await Promise.all([
     db.query.serviceCategories.findMany(),
     db.query.serviceItems.findMany({
       where: (s, { eq }) => eq(s.bookableOnline, true),
@@ -42,6 +44,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
     listPublicGalleryImages(),
     db.query.resourceServices.findMany({ where: (rs, { eq }) => eq(rs.active, true) }),
     loadRunningCampaigns(),
+    getServiceImages(),
   ]);
   // Течащите промоции с онлайн запис и свободни места (№11, част 3). Цената при записа я решава сървърът.
   const promos: PromoOpt[] = running
@@ -126,6 +129,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         bufferMin: i.bufferMin,
         category: cat?.shortTitle ?? "",
         groupTitle: i.groupTitle,
+        imageUrl: images[i.id] ?? serviceImageFor(i.name, i.groupTitle),
         kind,
         price: i.price,
         priceMax: i.priceMax,
