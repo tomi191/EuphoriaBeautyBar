@@ -2,7 +2,7 @@
 
 import { revalidateCatalog } from "@/lib/data/revalidate-catalog";
 import { generateCatalogDescription } from "@/lib/admin/service-description";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
@@ -109,6 +109,24 @@ export async function updateServiceItem(id: string, input: ServiceItemInput): Pr
   return { ok: true };
 }
 
+export async function updateServiceDescription(
+  categoryId: string,
+  id: string,
+  previous: string | null,
+  description: string | null,
+): Promise<SaveResult> {
+  await requireAdmin();
+  const items = schema.serviceItems;
+  const saved = await db.update(items).set({ description }).where(and(
+    eq(items.id, id),
+    eq(items.categoryId, categoryId),
+    sql`${items.description} is not distinct from ${previous}`,
+  )).returning({ id: items.id });
+  if (!saved.length) return { ok: false, error: "Услугата е редактирана. Опресни списъка и опитай отново." };
+  revalidateCatalog(categoryId);
+  return { ok: true };
+}
+
 export async function deleteServiceItem(id: string) {
   await requireAdmin();
   await db.delete(schema.serviceItems).where(eq(schema.serviceItems.id, id));
@@ -119,6 +137,92 @@ const deleteSelectionSchema = z.object({
   categoryId: z.string().min(1).max(100),
   ids: z.array(z.string().min(1).max(100)).min(1),
 });
+
+const descriptionBatch = deleteSelectionSchema.extend({
+  ids: z.array(z.string().min(1).max(100)).min(1).max(4),
+});
+
+export async function suggestServiceDescriptions(categoryId: string, ids: string[]) {
+  await requireAdmin();
+  const parsed = descriptionBatch.safeParse({ categoryId, ids });
+  if (!parsed.success) return { ok: false, error: "Избери услуги за генериране." } as const;
+  const key = process.env.KIE_AI_API_KEY;
+  if (!key) return { ok: false, error: "Kie.ai не е настроен на сървъра." } as const;
+
+  const [category, items] = await Promise.all([
+    db.query.serviceCategories.findFirst({
+      where: eq(schema.serviceCategories.id, categoryId),
+      columns: { title: true },
+    }),
+    db.query.serviceItems.findMany({
+      where: and(eq(schema.serviceItems.categoryId, categoryId), inArray(schema.serviceItems.id, [...new Set(ids)])),
+      columns: { id: true, name: true, groupTitle: true, description: true },
+    }),
+  ]);
+  if (!category || items.length !== new Set(ids).size) {
+    return { ok: false, error: "Списъкът е променен. Опресни страницата и опитай отново." } as const;
+  }
+
+  const rows = await Promise.all(items.map(async ({ id, name, groupTitle, description }) => {
+    const item = { id, name, groupTitle };
+    if (description?.trim()) return { ...item, status: "skipped" } as const;
+    try {
+      const result = await generateCatalogDescription(key, { name, groupTitle, category: category.title, notes: "" });
+      return result.ok
+        ? { ...item, status: "ready", description: result.description } as const
+        : { ...item, status: "failed", error: result.error } as const;
+    } catch {
+      return { ...item, status: "failed", error: "Връзката с Kie.ai прекъсна." } as const;
+    }
+  }));
+  return { ok: true, rows } as const;
+}
+
+const descriptionSaves = z.array(z.object({
+  id: z.string().min(1).max(100),
+  name: z.string(),
+  groupTitle: z.string(),
+  description: z.string().trim().min(1).max(420),
+})).min(1).max(1000);
+
+export async function saveServiceDescriptions(categoryId: string, rows: z.input<typeof descriptionSaves>) {
+  await requireAdmin();
+  const batch = descriptionSaves.safeParse(rows);
+  if (!categoryId || categoryId.length > 100 || !batch.success) {
+    return { ok: false, error: "Провери описанията и опитай отново." } as const;
+  }
+  const items = schema.serviceItems;
+  const saved = await db.transaction(async (tx) => {
+    const savedIds: string[] = [];
+    for (const row of batch.data.sort((a, b) => a.id.localeCompare(b.id))) {
+      const updated = await tx.update(items).set({ description: row.description }).where(and(
+        eq(items.categoryId, categoryId),
+        eq(items.id, row.id),
+        eq(items.name, row.name),
+        eq(items.groupTitle, row.groupTitle),
+        sql`btrim(coalesce(${items.description}, '')) = ''`,
+      )).returning({ id: items.id });
+      if (updated.length) savedIds.push(row.id);
+    }
+    return savedIds;
+  });
+  if (saved.length) revalidateCatalog(categoryId);
+  return { ok: true, saved } as const;
+}
+
+export async function showServiceItems(categoryId: string, ids: string[]) {
+  await requireAdmin();
+  const parsed = deleteSelectionSchema.safeParse({ categoryId, ids });
+  if (!parsed.success) return { ok: false, error: "Избери услуги за показване." } as const;
+  const items = schema.serviceItems;
+  const shown = await db.update(items).set({ bookableOnline: true }).where(and(
+    eq(items.categoryId, parsed.data.categoryId),
+    inArray(items.id, [...new Set(parsed.data.ids)]),
+    eq(items.bookableOnline, false),
+  )).returning({ id: items.id });
+  if (shown.length) revalidateCatalog(categoryId);
+  return { ok: true, shown: shown.length } as const;
+}
 
 export async function deleteServiceItems(categoryId: string, ids: string[]) {
   await requireAdmin();
