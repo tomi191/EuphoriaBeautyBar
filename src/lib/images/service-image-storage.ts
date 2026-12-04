@@ -1,22 +1,25 @@
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 const BUCKET = "service-images";
 export const SERVICE_IMAGE_CACHE = "service-images";
 const SERVICE_IMAGE_NAME = /^([\w-]{1,100})\.webp$/;
 
-function serviceImageStorage() {
+function serviceImageStorage(forBuild = false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false },
-    global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10_000), cache: "no-store" }) },
+    global: { fetch: (input, init) => fetch(input, {
+      ...init, signal: AbortSignal.timeout(10_000), cache: forBuild ? "force-cache" : "no-store",
+    }) },
   }).storage;
 }
 
-const listServiceImages = unstable_cache(async (): Promise<Record<string, string>> => {
-  const storage = serviceImageStorage();
+async function listServiceImages(forBuild = false): Promise<Record<string, string>> {
+  const storage = serviceImageStorage(forBuild);
   if (!storage) return {};
   const images: Record<string, string> = Object.create(null);
   const bucket = storage.from(BUCKET);
@@ -32,10 +35,22 @@ const listServiceImages = unstable_cache(async (): Promise<Record<string, string
     }
     if (data.length < limit) return images;
   }
-}, [SERVICE_IMAGE_CACHE], { revalidate: 300, tags: [SERVICE_IMAGE_CACHE] });
+}
 
-export async function getServiceImages() {
-  return listServiceImages().catch(() => ({} as Record<string, string>));
+const cachedServiceImages = unstable_cache(() => listServiceImages(), [SERVICE_IMAGE_CACHE], {
+  revalidate: 300, tags: [SERVICE_IMAGE_CACHE],
+});
+
+let buildImageSnapshot: Promise<Record<string, string>> | undefined;
+
+export async function getServiceImages(): Promise<Record<string, string>> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return {};
+  if (process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD) {
+    // All prerendered pages on this worker share a single storage snapshot.
+    buildImageSnapshot ??= listServiceImages(true).catch(() => ({}));
+    return buildImageSnapshot;
+  }
+  return cachedServiceImages().catch(() => ({}));
 }
 
 export async function storeServiceImage(serviceId: string, image: Buffer) {
