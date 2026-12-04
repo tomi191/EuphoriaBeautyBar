@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     // Водният знак на галерията (lib/gallery/watermark.ts) чете знаците от логото през fs.
     "/**": ["./src/lib/og/*.woff", "./src/lib/og/*.png", "./src/lib/gallery/marks/*.png"],
+    "/admin/services/**": ["./public/images/services/unique/*.webp"],
   },
   experimental: {
     optimizePackageImports: ["lucide-react", "motion"],

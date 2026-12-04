@@ -9,7 +9,8 @@ import { PageHeader } from "@/components/admin/page-header";
 import { ServiceItemForm } from "@/components/admin/service-item-form";
 import { PriceListImport } from "@/components/admin/price-list-import";
 import { ServiceImageDialog } from "@/components/admin/service-image-dialog";
-import { getServiceImages } from "@/lib/images/service-image-storage";
+import { BulkServiceImages } from "@/components/admin/bulk-service-images";
+import { getBundledServiceImages, getServiceImages } from "@/lib/images/service-image-storage";
 import { serviceImageFor } from "@/lib/booking/length-icon";
 import { DeleteButton } from "@/components/admin/delete-button";
 import { ServiceSelection, SelectService, SelectAllServices } from "@/components/admin/service-selection";
@@ -36,7 +37,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
   const category = await db.query.serviceCategories.findFirst({ where: (c, { eq }) => eq(c.id, id) });
   if (!category) notFound();
 
-  const [items, images, campaignLinks] = await Promise.all([
+  const [items, images, campaignLinks, bundledImages] = await Promise.all([
     db.query.serviceItems.findMany({
       where: (i, { eq }) => eq(i.categoryId, id),
       orderBy: (i, { asc }) => [asc(i.groupTitle), asc(i.sortOrder)],
@@ -46,7 +47,13 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
       .from(schema.campaignServices)
       .innerJoin(schema.serviceItems, eq(schema.serviceItems.id, schema.campaignServices.serviceItemId))
       .where(eq(schema.serviceItems.categoryId, id)),
+    getBundledServiceImages().catch(() => new Set<string>()),
   ]);
+  const catalogImage = (item: (typeof items)[number]) => {
+    const path = serviceImageFor(item.name, item.groupTitle);
+    return images[item.id] ?? (path && bundledImages.has(path) ? path : null);
+  };
+  const missingImages = items.filter((item) => !catalogImage(item)).map(({ id, name }) => ({ id, name }));
   const restrictedIds = new Set(campaignLinks.map((item) => item.id));
   const showTiming = category.slug !== "kozmetika";
   const selectionItems = items.map((item) => ({
@@ -69,6 +76,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
         action={
           <div className="flex flex-wrap gap-2">
             <PriceListImport categoryId={category.id} items={priceRows} groups={groupTitles} showTiming={showTiming} />
+            <BulkServiceImages categoryId={category.id} items={missingImages} />
             <ServiceItemForm
               categoryId={category.id}
               groupTitles={groupTitles}
@@ -137,7 +145,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap sticky right-0 z-[1] bg-background group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] shadow-[-10px_0_10px_-10px_rgba(0,0,0,0.18)] lg:shadow-none">
                     <div className="flex justify-end gap-1">
-                      <ServiceImageDialog serviceId={i.id} name={i.name} currentImage={images[i.id] ?? serviceImageFor(i.name, i.groupTitle)} />
+                      <ServiceImageDialog serviceId={i.id} name={i.name} currentImage={catalogImage(i)} />
                       <ServiceItemForm
                         categoryId={category.id}
                         groupTitles={groupTitles}
