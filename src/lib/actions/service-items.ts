@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidateCatalog } from "@/lib/data/revalidate-catalog";
+import { generateCatalogDescription } from "@/lib/admin/service-description";
 import { and, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
@@ -29,6 +30,34 @@ const serviceItemSchema = z.object({
   const msg = validatePrice(d.price, d.priceMax) ?? validateServiceTiming(d);
   if (msg) ctx.addIssue({ code: "custom", message: msg });
 });
+
+const descriptionRequest = z.object({
+  categoryId: z.string().min(1).max(100),
+  name: z.string().trim().min(2).max(240),
+  groupTitle: z.string().trim().max(140),
+  notes: z.string().trim().max(1200),
+});
+
+export async function suggestServiceDescription(input: z.input<typeof descriptionRequest>) {
+  await requireAdmin();
+  const parsed = descriptionRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Провери името, групата и текста за генериране." } as const;
+
+  const key = process.env.KIE_AI_API_KEY;
+  if (!key) return { ok: false, error: "Kie.ai не е настроен на сървъра." } as const;
+
+  const { categoryId, name, groupTitle, notes } = parsed.data;
+  try {
+    const category = await db.query.serviceCategories.findFirst({
+      where: eq(schema.serviceCategories.id, categoryId),
+      columns: { title: true },
+    });
+    if (!category) return { ok: false, error: "Категорията не е намерена." } as const;
+    return await generateCatalogDescription(key, { name, groupTitle, category: category.title, notes });
+  } catch {
+    return { ok: false, error: "Връзката с Kie.ai прекъсна. Опитай отново." } as const;
+  }
+}
 
 type SaveResult = { ok: true } | { ok: false; error: string };
 
