@@ -49,7 +49,7 @@ const PRESENTATION: Record<string, { seoTitle: string; metaTitle: string; metaDe
 const VALID_ICONS = ["scissors", "sparkles", "hand-heart", "flower"] as const;
 type Icon = (typeof VALID_ICONS)[number];
 
-function toItem(i: { name: string; price: number; priceMax: number | null; priceFrom: boolean; currency: string; duration: string | null; durationMin: number; description: string | null; imageUrl?: string }, online: boolean): ServiceItem {
+function toItem(i: { name: string; price: number; priceMax: number | null; priceFrom: boolean; currency: string; duration: string | null; durationMin?: number; description: string | null; imageUrl?: string }, online: boolean): ServiceItem {
   return {
     name: i.name,
     imageUrl: i.imageUrl,
@@ -175,8 +175,8 @@ export async function getServiceCatalog(): Promise<ServiceCategory[]> {
         priceMax: pp.priceMax,
         priceFrom: pp.priceFrom,
         currency: i.currency,
-        duration: i.duration,
-        durationMin: i.durationMin,
+        duration: c.slug === "kozmetika" ? null : i.duration,
+        durationMin: c.slug === "kozmetika" ? undefined : i.durationMin,
         description: i.description,
       }, online.has(i.id));
     };
