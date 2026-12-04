@@ -39,6 +39,14 @@ describe("onlineItemIds (правилото на формата в /zapazi-chas)
   it("специалист без свои оферти записва по каталога (онлайн), както формата", () => {
     expect(onlineItemIds(items, cats, [], [{ id: "r-nails", kind: "nails" }]).has("gel")).toBe(true);
   });
+  it("козметиката се записва онлайн при активна оферта от специалист", () => {
+    const cosmetics = [{ id: "facial", categoryId: "c-skin" }];
+    const category = [{ id: "c-skin", slug: "kozmetika" }];
+    const resources = [{ id: "r-skin", kind: "cosmetics" }];
+    expect(onlineItemIds(cosmetics, category, [], resources).has("facial")).toBe(false);
+    const offer = { serviceItemId: "facial", resourceId: "r-skin", onlineBookable: true };
+    expect(onlineItemIds(cosmetics, category, [offer], resources).has("facial")).toBe(true);
+  });
 });
 
 describe("текстовете за ноктите (решение 43)", () => {
