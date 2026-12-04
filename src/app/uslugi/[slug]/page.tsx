@@ -26,6 +26,20 @@ import { todaySofia } from "@/lib/campaigns/core";
 // Промоциите в категорията (№11) тръгват и свършват по дата: страницата се опреснява на 10 минути.
 export const revalidate = 600;
 
+const cosmeticsGroupLabels = new Map([
+  ["ПРОГРАМА „ЗИМНО ПОДМЛАДЯВАНЕ“", "Програма „Зимно подмладяване“"],
+  ["ПОВЪРХНОСТНА ЕКСФОЛИАЦИЯ", "Повърхностна ексфолиация"],
+  ["ПРОФЕСИОНАЛНИ ПРОЦЕДУРИ ЗА ЛИЦЕ", "Професионални процедури за лице"],
+  ["КОЛАГЕНО-СТИМУЛИРАЩИ ПРОЦЕДУРИ ЧРЕЗ МИКРОНИДЛИНГ", "Колагено-стимулиращи процедури чрез микронидлинг"],
+  ["ТЯЛО - FR-HAUT EXOTECH BO-DY", "Тяло – FR-HAUT EXOTECH BO-DY"],
+  ["КОЛА МАСКА - ЖЕНИ", "Кола маска – жени"],
+  ["КОЛА МАСКА - МЪЖЕ", "Кола маска – мъже"],
+  ["ВЕЖДИ", "Вежди"],
+  ["ПОЧИСТВАНЕ НА ЛИЦЕ И ГРЪБ", "Почистване на лице и гръб"],
+  ["АПАРАТНИ ТЕХНОЛОГИИ И ПОЧИСТВАНИЯ", "Апаратни технологии и почиствания"],
+  ["МАСАЖИ И МАНУАЛНИ ТЕХНИКИ", "Масажи и мануални техники"],
+]);
+
 interface ServiceDetailParams {
   params: Promise<{ slug: string }>;
 }
@@ -74,7 +88,8 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
     let id = baseId;
     for (let suffix = 2; groupIds.has(id); suffix++) id = `${baseId}-${suffix}`;
     groupIds.add(id);
-    return { id, label: group.title, items: group.items };
+    const label = category.slug === "kozmetika" ? cosmeticsGroupLabels.get(group.title) ?? group.title : group.title;
+    return { ...group, id, label };
   });
 
   const prices = category.groups.flatMap((g) => g.items.map((i) => i.price));
@@ -190,7 +205,7 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
                       {group.items.length} {group.items.length === 1 ? "услуга" : "услуги"}
                     </span>
                   </header>
-                  <PricingTable groups={[{ title: group.label, items: group.items }]} hideHeader categorySlug={slug} />
+                  <PricingTable groups={[{ title: group.title, items: group.items }]} hideHeader categorySlug={slug} />
                 </section>
               ))}
               {groupSections.length === 0 && (
