@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidateCatalog } from "@/lib/data/revalidate-catalog";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
@@ -84,4 +84,48 @@ export async function deleteServiceItem(id: string) {
   await requireAdmin();
   await db.delete(schema.serviceItems).where(eq(schema.serviceItems.id, id));
   revalidateCatalog();
+}
+
+const deleteSelectionSchema = z.object({
+  categoryId: z.string().min(1).max(100),
+  ids: z.array(z.string().min(1).max(100)).min(1),
+});
+
+export async function deleteServiceItems(categoryId: string, ids: string[]) {
+  await requireAdmin();
+  const parsed = deleteSelectionSchema.safeParse({ categoryId, ids });
+  if (!parsed.success) return { ok: false, error: "Избери услуги за изтриване." } as const;
+
+  const uniqueIds = [...new Set(parsed.data.ids)];
+  const selectedInCategory = and(
+    eq(schema.serviceItems.categoryId, parsed.data.categoryId),
+    inArray(schema.serviceItems.id, uniqueIds),
+  );
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const current = await tx.select({ id: schema.serviceItems.id, name: schema.serviceItems.name })
+        .from(schema.serviceItems).where(selectedInCategory).orderBy(schema.serviceItems.id).for("update");
+      if (current.length !== uniqueIds.length) {
+        return { ok: false, error: "Списъкът е променен. Опресни категорията и маркирай услугите отново." } as const;
+      }
+
+      const campaignLinks = await tx.selectDistinct({ id: schema.campaignServices.serviceItemId })
+        .from(schema.campaignServices).where(inArray(schema.campaignServices.serviceItemId, uniqueIds));
+      if (campaignLinks.length) {
+        const blocked = new Set(campaignLinks.map((item) => item.id));
+        const names = current.filter((item) => blocked.has(item.id)).map((item) => item.name);
+        return { ok: false, error: "Свързани промоции спират изтриването на „" + names.join("“, „") + "“." } as const;
+      }
+
+      const removed = await tx.delete(schema.serviceItems).where(selectedInCategory)
+        .returning({ id: schema.serviceItems.id });
+      return { ok: true, deleted: removed.length } as const;
+    });
+    if (result.ok) revalidateCatalog(parsed.data.categoryId);
+    return result;
+  } catch (error) {
+    console.error("[service-items] bulk deletion failed", error instanceof Error ? error.name : "unknown");
+    return { ok: false, error: "Услугите не можаха да се изтрият. Опресни категорията и опитай отново." } as const;
+  }
 }
