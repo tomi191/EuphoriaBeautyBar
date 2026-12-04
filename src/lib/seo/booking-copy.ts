@@ -45,7 +45,7 @@ export function onlineItemIds(
     const online = readyResources.some((r) => {
       if (r.kind !== kind) return false;
       const m = own.get(r.id);
-      return m ? m.get(i.id) === true : true;
+      return m ? m.get(i.id) === true : kind !== "cosmetics";
     });
     if (online) out.add(i.id);
   }

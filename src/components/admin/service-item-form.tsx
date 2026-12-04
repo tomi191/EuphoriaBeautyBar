@@ -12,7 +12,7 @@ import { FIELD_HINTS } from "@/lib/data/field-hints";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createServiceItem, suggestServiceDescription, updateServiceItem, type ServiceItemInput } from "@/lib/actions/service-items";
+import { createServiceItem, suggestServiceDescription, updateServiceDescription, updateServiceItem, type ServiceItemInput } from "@/lib/actions/service-items";
 import type { ServiceItem } from "@/lib/db/schema";
 
 interface Props {
@@ -22,9 +22,10 @@ interface Props {
   initial?: ServiceItem;
   /** Отворена още при зареждане («Какво да попълниш» води направо тук с ?edit=<id>). */
   defaultOpen?: boolean;
+  showTiming?: boolean;
 }
 
-export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, defaultOpen = false }: Props) {
+export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, defaultOpen = false, showTiming = true }: Props) {
   const [open, setOpen] = React.useState(defaultOpen);
   const [submitting, setSubmitting] = React.useState(false);
   const [generating, setGenerating] = React.useState(false);
@@ -44,6 +45,7 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
   const [processingMin, setProcessingMin] = React.useState<number>(initial?.processingMin ?? 0);
   const [bookableOnline, setBookableOnline] = React.useState<boolean>(initial?.bookableOnline ?? true);
   const descriptionId = React.useId();
+  const serviceNameId = React.useId();
   const descriptionInput = { categoryId, groupTitle: groupTitle.trim(), name: name.trim(), notes: description.trim().slice(0, 1200) };
   const proposalContext = JSON.stringify(descriptionInput);
   const preview = proposal?.context === proposalContext ? proposal.description : null;
@@ -91,7 +93,13 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
       bookableOnline,
     };
     try {
-      const res = initial ? await updateServiceItem(initial.id, payload) : await createServiceItem(payload);
+      const { description: nextDescription, ...details } = payload;
+      const descriptionOnly = initial && Object.entries(details).every(([key, value]) => value === initial[key as keyof typeof details]);
+      const res = initial
+        ? descriptionOnly
+          ? await updateServiceDescription(categoryId, initial.id, initial.description, nextDescription ?? null)
+          : await updateServiceItem(initial.id, payload)
+        : await createServiceItem(payload);
       if (!res.ok) {
         // Валидационна причина от сървъра (напр. престой 5 мин) — не общо „Грешка".
         toast.error(res.error);
@@ -111,10 +119,14 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
     <Dialog open={open} onOpenChange={setOpen}>
       {/* Не DialogTrigger asChild: в голям ред RSC подава бутона като мързелива връзка ($L…), Slot я
           приема за «не елемент» и не рисува нищо. Както в team-form и resource-form. */}
-      <span className="contents" onClick={() => setOpen(true)}>
+      <span className="contents" onClick={() => {
+        if (initial) setDescription(initial.description ?? "");
+        setProposal(null);
+        setOpen(true);
+      }}>
         {trigger}
       </span>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" description="Форма за услуга — група, име, цена, продължителност и параметри за онлайн записване.">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" description="Редакция на името, групата, цената и описанието на услугата.">
         <DialogHeader>
           <DialogTitle>{initial ? "Редакция на услуга" : "Нова услуга"}</DialogTitle>
         </DialogHeader>
@@ -143,8 +155,8 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
             </div>
           </div>
           <div className="space-y-2">
-            <Label>Име на услугата</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} required />
+            <Label htmlFor={serviceNameId}>Име на услугата</Label>
+            <Input id={serviceNameId} name="serviceName" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
@@ -160,10 +172,10 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
               <Switch id="from" checked={priceFrom} onCheckedChange={setPriceFrom} />
             </div>
           </div>
-          <div className="space-y-2">
+          {showTiming && <div className="space-y-2">
             <LabelWithHint htmlFor="si-durtext" label="Продължителност (опц.)" hint={FIELD_HINTS.durationText} />
             <Input id="si-durtext" value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="напр. 90 мин" />
-          </div>
+          </div>}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor={descriptionId}>Описание (опц.)</Label>
@@ -173,7 +185,7 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
                 {generating ? "Генериране…" : "Генерирай описание"}
               </Button>
             </div>
-            <Textarea id={descriptionId} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Textarea id={descriptionId} name="description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
             {preview && (
               <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3" aria-live="polite">
                 <p className="text-xs font-medium text-muted-foreground">Предложение от Gemini 4 Neon</p>
@@ -189,7 +201,7 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
             )}
           </div>
 
-          <div className="rounded-lg border border-border p-3">
+          {showTiming && <div className="rounded-lg border border-border p-3">
             <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">За онлайн записване</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -214,10 +226,12 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
             <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
               Нужни са за онлайн записването и за паралелните часове.
             </p>
-            <div className="mt-3 flex items-center justify-between rounded-md border border-border p-3">
-              <LabelWithHint htmlFor="bookable" label="Показва се на сайта и в онлайн записването" hint={FIELD_HINTS.catalogVisible} className="cursor-pointer text-sm" />
-              <Switch id="bookable" checked={bookableOnline} onCheckedChange={setBookableOnline} />
-            </div>
+          </div>}
+          <div className="flex items-center justify-between rounded-md border border-border p-3">
+            {showTiming
+              ? <LabelWithHint htmlFor="bookable" label="Показва се на сайта и в онлайн записването" hint={FIELD_HINTS.catalogVisible} className="cursor-pointer text-sm" />
+              : <Label htmlFor="bookable" className="cursor-pointer text-sm">Показва се на сайта</Label>}
+            <Switch id="bookable" checked={bookableOnline} onCheckedChange={setBookableOnline} />
           </div>
 
           <DialogFooter>

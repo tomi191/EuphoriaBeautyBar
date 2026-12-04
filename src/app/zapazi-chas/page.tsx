@@ -125,7 +125,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       {
         id: i.id,
         name: i.name,
-        durationMin: i.durationMin,
+        durationMin: kind === "cosmetics" ? 0 : i.durationMin,
         bufferMin: i.bufferMin,
         category: cat?.shortTitle ?? "",
         groupTitle: i.groupTitle,

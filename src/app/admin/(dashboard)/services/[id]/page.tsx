@@ -48,7 +48,10 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
       .where(eq(schema.serviceItems.categoryId, id)),
   ]);
   const restrictedIds = new Set(campaignLinks.map((item) => item.id));
-  const selectableIds = items.filter((item) => !restrictedIds.has(item.id)).map((item) => item.id);
+  const showTiming = category.slug !== "kozmetika";
+  const selectionItems = items.map((item) => ({
+    id: item.id, canDelete: !restrictedIds.has(item.id), visible: item.bookableOnline,
+  }));
   const priceRows = items.map(({ id, name, groupTitle, price, priceMax, priceFrom, currency, bookableOnline }) =>
     ({ id, name, groupTitle, price, priceMax, priceFrom, currency, bookableOnline }));
 
@@ -65,10 +68,11 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
         subtitle={`${items.length} услуги · на сайта: /uslugi/${category.slug}`}
         action={
           <div className="flex flex-wrap gap-2">
-            <PriceListImport categoryId={category.id} items={priceRows} groups={groupTitles} />
+            <PriceListImport categoryId={category.id} items={priceRows} groups={groupTitles} showTiming={showTiming} />
             <ServiceItemForm
               categoryId={category.id}
               groupTitles={groupTitles}
+              showTiming={showTiming}
               trigger={
                 <Button className="bg-foreground text-background hover:bg-foreground/90">
                   <Plus className="size-4" /> Нова услуга
@@ -79,8 +83,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
         }
       />
 
-      <ServiceSelection categoryId={category.id} categoryTitle={category.title} selectableIds={selectableIds}
-        hasRestricted={restrictedIds.size > 0}>
+      <ServiceSelection categoryId={category.id} categoryTitle={category.title} items={selectionItems}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -88,7 +91,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
               <TableHead>Група</TableHead>
               <TableHead className="min-w-44">Услуга</TableHead>
               <TableHead>Цена</TableHead>
-              <TableHead>Времетраене</TableHead>
+              {showTiming && <TableHead>Времетраене</TableHead>}
               <TableHead>Описание</TableHead>
               <TableHead className="text-right whitespace-nowrap sticky right-0 z-[1] bg-background">Действия</TableHead>
             </TableRow>
@@ -119,7 +122,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                     {i.priceMax && <span className="text-muted-foreground">–{formatAmount(i.priceMax)}</span>}
                     <span className="ml-1 text-xs text-muted-foreground">{i.currency}</span>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-sm">
+                  {showTiming && <TableCell className="whitespace-nowrap text-sm">
                     {durLabel(i.durationMin)}
                     <span className="block text-[11px] text-muted-foreground">
                       {i.processingMin > 0
@@ -128,7 +131,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                           ? `+${i.bufferMin} мин буфер`
                           : "без буфер"}
                     </span>
-                  </TableCell>
+                  </TableCell>}
                   <TableCell className="max-w-xs">
                     <p className="truncate text-xs text-muted-foreground" title={i.description ?? undefined}>{i.description ?? "-"}</p>
                   </TableCell>
@@ -138,6 +141,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                       <ServiceItemForm
                         categoryId={category.id}
                         groupTitles={groupTitles}
+                        showTiming={showTiming}
                         initial={i}
                         defaultOpen={edit === i.id}
                         trigger={<Button variant="outline" size="sm">Редакция</Button>}
@@ -150,7 +154,7 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
             })}
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="py-12 text-center text-muted-foreground">
+                <TableCell colSpan={showTiming ? 7 : 6} className="py-12 text-center text-muted-foreground">
                   Все още няма услуги в тази категория.
                 </TableCell>
               </TableRow>

@@ -135,10 +135,11 @@ function SourcePhoto({ file }: { file: File }) {
   ) : null;
 }
 
-export function PriceListImport({ categoryId, items, groups }: {
+export function PriceListImport({ categoryId, items, groups, showTiming = true }: {
   categoryId: string;
   items: ExistingPriceRow[];
   groups: string[];
+  showTiming?: boolean;
 }) {
   const fieldId = useId();
   const [open, setOpen] = useState(false);
@@ -191,7 +192,7 @@ export function PriceListImport({ categoryId, items, groups }: {
         for (const row of result.data.rows) {
           const key = sourceKey(row);
           if (seen.has(key)) continue;
-          const review = reviewRow(row, photo.name, items);
+          const review = reviewRow(showTiming ? row : { ...row, durationMin: null }, photo.name, items);
           if (review.existing && nextRows.some((previous) => previous.existing?.id === review.existing?.id)) {
             review.selected = false;
             review.checkMatch = true;
@@ -367,16 +368,18 @@ export function PriceListImport({ categoryId, items, groups }: {
                       <label className="grid gap-1 text-xs">Име на новата услуга
                         <Input value={row.name} maxLength={240} onChange={(e) => change(index, { name: e.target.value })} />
                       </label>
-                      <label className="grid gap-1 text-xs">Времетраене в минути
+                      {showTiming && <label className="grid gap-1 text-xs">Времетраене в минути
                         <Input type="number" min={5} max={600} step={5} value={row.duration}
                           onChange={(e) => change(index, { duration: e.target.value })} />
-                      </label>
-                      <label className="inline-flex items-center gap-2 text-xs sm:col-span-2">
+                      </label>}
+                      {showTiming && <label className="inline-flex items-center gap-2 text-xs sm:col-span-2">
                         <input type="checkbox" checked={row.bookableOnline} onChange={(e) => change(index, { bookableOnline: e.target.checked })} />
                         Покажи в сайта и в онлайн записването
-                      </label>
+                      </label>}
                       {!row.bookableOnline && <p className="text-xs text-muted-foreground sm:col-span-2">
-                        Новата услуга ще се запази скрита. За да я покажеш, въведи времетраене и включи отметката.
+                        {showTiming
+                          ? "Новата услуга ще се запази скрита. За да я покажеш, въведи времетраене и включи отметката."
+                          : "Новата услуга ще се запази скрита. След записа можеш да я включиш с „Покажи в сайта“."}
                       </p>}
                     </div>}
                   </div>

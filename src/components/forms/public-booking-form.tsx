@@ -122,7 +122,7 @@ function resolveOffering(svc: PublicServiceOpt, performer: PerformerOpt | undefi
     currency: svc.currency,
     durationMin: svc.durationMin,
     bufferMin: svc.bufferMin,
-    onlineBookable: true, // каталожен fallback (без оферта) приема онлайн по подразбиране
+    onlineBookable: svc.durationMin > 0,
   };
 }
 
@@ -732,7 +732,7 @@ export function PublicBookingForm({
                       </span>
                     </span>
                     <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
-                      {s.durationMin} мин · {formatListPrice(s)}
+                      {s.durationMin > 0 && `${s.durationMin} мин · `}{formatListPrice(s)}
                     </span>
                   </button>
                 );
