@@ -12,7 +12,6 @@ import { longDay } from "@/lib/campaigns/rules";
 import type { DaySlot } from "@/lib/booking/slots";
 import { formatEuro, formatServicePrice, priceVaries } from "@/lib/booking/price";
 import { BookingCalendar } from "@/components/booking/booking-calendar";
-import { serviceImageFor } from "@/lib/booking/length-icon";
 import { siteConfig, cancellationPolicy } from "@/lib/site";
 import { searchServices } from "@/lib/booking/service-search";
 import { capitalize, humanDay, onHumanDay } from "@/lib/booking/day-label";
@@ -30,6 +29,7 @@ export interface PublicServiceOpt {
   bufferMin: number;
   category: string;
   groupTitle: string;
+  imageUrl?: string | null;
   kind: string;
   price: number;
   priceMax: number | null;
@@ -602,9 +602,9 @@ export function PublicBookingForm({
                     }
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
-                      {serviceImageFor(s.name, s.groupTitle) && (
+                      {s.imageUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={serviceImageFor(s.name, s.groupTitle)!} alt={s.name} className="size-10 shrink-0 rounded-lg object-cover" />
+                        <img src={s.imageUrl} alt={s.name} className="size-10 shrink-0 rounded-lg object-cover" />
                       )}
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium">{s.name}</span>
@@ -719,9 +719,9 @@ export function PublicBookingForm({
                       >
                         {selected && <Check className="size-3.5" strokeWidth={2.5} />}
                       </span>
-                      {serviceImageFor(s.name, s.groupTitle) && (
+                      {s.imageUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={serviceImageFor(s.name, s.groupTitle)!} alt={s.name} className="size-10 shrink-0 rounded-lg object-cover" />
+                        <img src={s.imageUrl} alt={s.name} className="size-10 shrink-0 rounded-lg object-cover" />
                       )}
                       <span className="min-w-0">
                         <span className="block font-medium leading-tight">{s.name}</span>
