@@ -2,6 +2,7 @@ export type Currency = "лв" | "€";
 
 export interface ServiceItem {
   name: string;
+  imageUrl?: string;
   price: number;
   priceFrom?: boolean;
   priceMax?: number;

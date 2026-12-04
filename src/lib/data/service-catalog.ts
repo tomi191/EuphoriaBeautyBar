@@ -4,6 +4,7 @@ import { KIND_BY_SLUG } from "@/lib/booking/kind";
 import { getReadiness, isReady } from "@/lib/booking/readiness";
 import { slugify } from "@/lib/utils";
 import { onlineItemIds } from "@/lib/seo/booking-copy";
+import { getServiceImages } from "@/lib/images/service-image-storage";
 
 /**
  * Презентационни/SEO полета, които НЕ са цени и не се менят от admin —
@@ -48,9 +49,10 @@ const PRESENTATION: Record<string, { seoTitle: string; metaTitle: string; metaDe
 const VALID_ICONS = ["scissors", "sparkles", "hand-heart", "flower"] as const;
 type Icon = (typeof VALID_ICONS)[number];
 
-function toItem(i: { name: string; price: number; priceMax: number | null; priceFrom: boolean; currency: string; duration: string | null; durationMin: number; description: string | null }, online: boolean): ServiceItem {
+function toItem(i: { name: string; price: number; priceMax: number | null; priceFrom: boolean; currency: string; duration: string | null; durationMin: number; description: string | null; imageUrl?: string }, online: boolean): ServiceItem {
   return {
     name: i.name,
+    imageUrl: i.imageUrl,
     price: i.price,
     priceFrom: i.priceFrom,
     priceMax: i.priceMax ?? undefined,
@@ -142,7 +144,7 @@ export function publicPricesByItem(
 }
 
 export async function getServiceCatalog(): Promise<ServiceCategory[]> {
-  const [cats, items, offers, activeResources] = await Promise.all([
+  const [cats, items, offers, activeResources, images] = await Promise.all([
     db.query.serviceCategories.findMany({
       where: (c, { eq }) => eq(c.active, true),
       orderBy: (c, { asc }) => [asc(c.sortOrder)],
@@ -150,6 +152,7 @@ export async function getServiceCatalog(): Promise<ServiceCategory[]> {
     db.query.serviceItems.findMany({ where: (s, { eq }) => eq(s.bookableOnline, true), orderBy: (s, { asc }) => [asc(s.sortOrder)] }),
     db.query.resourceServices.findMany({ where: (rs, { eq }) => eq(rs.active, true) }),
     db.query.resources.findMany({ where: (r, { eq }) => eq(r.active, true), columns: { id: true, kind: true } }),
+    getServiceImages(),
   ]);
 
   // Оферта на ДЕАКТИВИРАН изпълнител не е публична цена: човекът вече не работи в
@@ -167,6 +170,7 @@ export async function getServiceCatalog(): Promise<ServiceCategory[]> {
       const pp = prices.get(i.id)!;
       return toItem({
         name: i.name,
+        imageUrl: images[i.id],
         price: pp.price,
         priceMax: pp.priceMax,
         priceFrom: pp.priceFrom,
