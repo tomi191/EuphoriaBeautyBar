@@ -41,8 +41,8 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
     }),
     getServiceImages(),
   ]);
-  const priceRows = items.map(({ id, name, groupTitle, price, priceMax, priceFrom, currency }) =>
-    ({ id, name, groupTitle, price, priceMax, priceFrom, currency }));
+  const priceRows = items.map(({ id, name, groupTitle, price, priceMax, priceFrom, currency, bookableOnline }) =>
+    ({ id, name, groupTitle, price, priceMax, priceFrom, currency, bookableOnline }));
 
   const groupTitles = Array.from(new Set(items.map((i) => i.groupTitle)));
 
@@ -95,7 +95,10 @@ export default async function CategoryEditPage({ params, searchParams }: Params)
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={images[i.id]} alt="" loading="lazy" className="size-9 shrink-0 rounded-md object-cover" />
                       )}
-                      {i.name}
+                      <span>
+                        {i.name}
+                        {!i.bookableOnline && <span className="block text-xs font-normal text-muted-foreground">Скрита от сайта</span>}
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell className="font-display text-base font-medium">
