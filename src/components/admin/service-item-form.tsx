@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +12,7 @@ import { FIELD_HINTS } from "@/lib/data/field-hints";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createServiceItem, updateServiceItem, type ServiceItemInput } from "@/lib/actions/service-items";
+import { createServiceItem, suggestServiceDescription, updateServiceItem, type ServiceItemInput } from "@/lib/actions/service-items";
 import type { ServiceItem } from "@/lib/db/schema";
 
 interface Props {
@@ -27,6 +27,8 @@ interface Props {
 export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, defaultOpen = false }: Props) {
   const [open, setOpen] = React.useState(defaultOpen);
   const [submitting, setSubmitting] = React.useState(false);
+  const [generating, setGenerating] = React.useState(false);
+  const [proposal, setProposal] = React.useState<{ context: string; description: string } | null>(null);
 
   const [groupTitle, setGroupTitle] = React.useState(initial?.groupTitle ?? groupTitles[0] ?? "");
   const [name, setName] = React.useState(initial?.name ?? "");
@@ -41,9 +43,31 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
   const [activeMin, setActiveMin] = React.useState<number>(initial?.activeMin ?? 0);
   const [processingMin, setProcessingMin] = React.useState<number>(initial?.processingMin ?? 0);
   const [bookableOnline, setBookableOnline] = React.useState<boolean>(initial?.bookableOnline ?? true);
+  const descriptionId = React.useId();
+  const descriptionInput = { categoryId, groupTitle: groupTitle.trim(), name: name.trim(), notes: description.trim().slice(0, 1200) };
+  const proposalContext = JSON.stringify(descriptionInput);
+  const preview = proposal?.context === proposalContext ? proposal.description : null;
+
+  async function generateDescription() {
+    if (generating || submitting || descriptionInput.name.length < 2) return;
+    setGenerating(true);
+    try {
+      const result = await suggestServiceDescription(descriptionInput);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setProposal({ context: proposalContext, description: result.description });
+    } catch {
+      toast.error("Генерирането прекъсна. Опитай отново.");
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (generating || submitting) return;
     setSubmitting(true);
     if (price === "") {
       toast.error("Въведи цена.");
@@ -74,6 +98,7 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
         return;
       }
       toast.success(initial ? "Услугата е обновена." : "Услугата е добавена.");
+      setProposal(null);
       setOpen(false);
     } catch {
       toast.error("Грешка при запазване.");
@@ -124,11 +149,11 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
               <LabelWithHint htmlFor="si-price" label="Цена" hint={FIELD_HINTS.priceCatalog} />
-              <Input id="si-price" type="number" step="0.5" value={price} onChange={(e) => setPrice(e.target.value === "" ? "" : Number(e.target.value))} required />
+              <Input id="si-price" type="number" step="any" value={price} onChange={(e) => setPrice(e.target.value === "" ? "" : Number(e.target.value))} required />
             </div>
             <div className="space-y-2">
               <LabelWithHint htmlFor="si-pricemax" label="Макс. цена (опц.)" hint={FIELD_HINTS.priceMax} />
-              <Input id="si-pricemax" type="number" step="0.5" value={priceMax} onChange={(e) => setPriceMax(e.target.value === "" ? "" : Number(e.target.value))} />
+              <Input id="si-pricemax" type="number" step="any" value={priceMax} onChange={(e) => setPriceMax(e.target.value === "" ? "" : Number(e.target.value))} />
             </div>
             <div className="flex items-end justify-between rounded-lg border border-border p-3">
               <LabelWithHint htmlFor="from" label={<>&quot;от&quot; цена</>} hint={FIELD_HINTS.priceFrom} className="text-xs" />
@@ -140,8 +165,28 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
             <Input id="si-durtext" value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="напр. 90 мин" />
           </div>
           <div className="space-y-2">
-            <Label>Описание (опц.)</Label>
-            <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor={descriptionId}>Описание (опц.)</Label>
+              <Button type="button" size="sm" variant="outline" aria-busy={generating}
+                disabled={generating || submitting || descriptionInput.name.length < 2} onClick={generateDescription}>
+                {generating ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+                {generating ? "Генериране…" : "Генерирай описание"}
+              </Button>
+            </div>
+            <Textarea id={descriptionId} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+            {preview && (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3" aria-live="polite">
+                <p className="text-xs font-medium text-muted-foreground">Предложение от Gemini 4 Neon</p>
+                <p className="text-sm leading-relaxed">{preview}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" disabled={generating || submitting} onClick={() => {
+                    setDescription(preview);
+                    setProposal(null);
+                  }}>Използвай текста</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setProposal(null)}>Скрий предложението</Button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border border-border p-3">
@@ -177,7 +222,7 @@ export function ServiceItemForm({ trigger, categoryId, groupTitles, initial, def
 
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Отказ</Button>
-            <Button type="submit" disabled={submitting} className="bg-foreground text-background hover:bg-foreground/90">
+            <Button type="submit" disabled={submitting || generating} className="bg-foreground text-background hover:bg-foreground/90">
               {submitting ? <><Loader2 className="size-4 animate-spin" /> Запазване</> : "Запази"}
             </Button>
           </DialogFooter>

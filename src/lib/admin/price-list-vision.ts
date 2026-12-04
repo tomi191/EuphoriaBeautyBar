@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { completeGeminiNeon } from "@/lib/admin/kie-gemini-neon";
 import { extractedPriceList, type ExtractedPriceList } from "@/lib/admin/price-list";
 
 export async function readPriceListPhoto(file: File, category: string, key: string, catalog: { name: string; groupTitle: string }[]): Promise<ExtractedPriceList> {
@@ -38,23 +39,8 @@ export async function readPriceListPhoto(file: File, category: string, key: stri
     "Existing catalog: " + JSON.stringify(catalog.map((item, index) => [index + 1, item.groupTitle, item.name])),
   ].join("\n");
 
-  const response = await fetch("https://api.kie.ai/gemini-4-neon-openai/v1/chat/completions", {
-    method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messages: [{ role: "user", content: [
-        { type: "text", text: prompt },
-        { type: "image_url", image_url: { url: fileResult.data.downloadUrl } },
-      ] }],
-      stream: false,
-      include_thoughts: false,
-    }),
-    signal: AbortSignal.timeout(75_000),
-    redirect: "error",
-  });
-  const data = await response.json();
-  const message = data.choices?.[0]?.message?.content;
-  if (!response.ok || typeof message !== "string") {
+  const message = await completeGeminiNeon(key, { prompt, imageUrl: fileResult.data.downloadUrl, timeoutMs: 75_000 });
+  if (!message) {
     throw new Error("Kie.ai не върна прочетен ценоразпис. Провери достъпа и кредитите в Kie.ai.");
   }
   try {
