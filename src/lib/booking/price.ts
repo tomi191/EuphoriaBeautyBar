@@ -1,3 +1,11 @@
+/** Фиксиран курс по валутен борд: 1 € = 1.95583 лв. */
+export const BGN_PER_EUR = 1.95583;
+
+export function toEur(price: number | null | undefined, currency: string | null | undefined): number | null {
+  if (price == null) return null;
+  return currency === "лв" ? Math.round((price / BGN_PER_EUR) * 100) / 100 : price;
+}
+
 interface PriceLike {
   price: number;
   priceMax: number | null;

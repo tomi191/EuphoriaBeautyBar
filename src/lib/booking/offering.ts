@@ -2,19 +2,9 @@ import { and, eq, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { sofiaDateStr } from "@/lib/booking/time";
 import { decidePromo, promoTotals, type PromoFacts, type PromoOutcome } from "@/lib/campaigns/booking-promo";
+import { toEur } from "@/lib/booking/price";
 
-/** Фиксиран курс по валутен борд: 1 € = 1.95583 лв. */
-export const BGN_PER_EUR = 1.95583;
-
-/**
- * Нормализира цена към € за snapshot/оборот. Ако източникът е в „лв", конвертира по
- * фиксирания курс — иначе левова стойност би влязла числово като € (надут оборот).
- * priceEur по дефиниция е в евро; всичко, което го захранва, минава оттук.
- */
-export function toEur(price: number | null | undefined, currency: string | null | undefined): number | null {
-  if (price == null) return null;
-  return currency === "лв" ? Math.round((price / BGN_PER_EUR) * 100) / 100 : price;
-}
+export { BGN_PER_EUR, toEur } from "@/lib/booking/price";
 
 export interface ResolvedOffering {
   /** Собствена (resource_services) цена в €, иначе каталожна, иначе null. Винаги € (лв→€ конвертирано). */
