@@ -6,16 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { extractPriceList, savePriceList } from "@/lib/actions/price-list";
-import { euroPrice, normalizedLabel, parsePriceText, priceListMatch, PRICE_LIST_IMAGE_LIMIT, PRICE_LIST_ROW_LIMIT,
+import { euroPrice, normalizedLabel, parsePriceText, proposePriceListTarget, PRICE_LIST_IMAGE_LIMIT, PRICE_LIST_ROW_LIMIT,
   type ExistingPriceRow, type ExtractedPriceRow, type ImportPriceList } from "@/lib/admin/price-list";
 import { formatServicePrice } from "@/lib/booking/price";
-import { validatePrice } from "@/lib/booking/service-rules";
+import { validatePrice, validateServiceTiming } from "@/lib/booking/service-rules";
 
 type ReviewRow = {
   source: ExtractedPriceRow;
   sourceFile: string;
   target: string;
   existing?: ExistingPriceRow;
+  candidateIds: string[];
+  checkMatch: boolean;
   selected: boolean;
   name: string;
   groupTitle: string;
@@ -32,18 +34,38 @@ const MAX_PHOTOS = 10;
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 const asText = (value: number | null) => value == null ? "" : String(value).replace(".", ",");
 
-function reviewRow(row: ExtractedPriceRow, sourceFile: string, items: ExistingPriceRow[]): ReviewRow {
-  const match = priceListMatch(row, items);
+function timingError(durationMin: number) {
+  return validateServiceTiming({ durationMin, bufferMin: 10, activeMin: 0, processingMin: 0 });
+}
+
+function reviewRow(
+  row: ExtractedPriceRow & { suggestedId?: string },
+  sourceFile: string,
+  items: ExistingPriceRow[],
+): ReviewRow {
+  const proposal = proposePriceListTarget(row, items, row.suggestedId);
+  const match = proposal.kind === "existing" ? proposal.item : undefined;
   const knownGroup = items.find((item) => row.groupTitle && normalizedLabel(item.groupTitle) === normalizedLabel(row.groupTitle));
-  const price = row.price == null ? "Провери" : validatePrice(row.price, row.priceMax);
-  return {
-    source: row, sourceFile, target: match?.id ?? "", existing: match, name: row.name,
+  const duration = row.durationMin == null || timingError(row.durationMin) ? "" : String(row.durationMin);
+  const review: ReviewRow = {
+    source: row, sourceFile, target: match?.id ?? (proposal.kind === "new" ? NEW_SERVICE : ""),
+    existing: match, name: row.name,
+    candidateIds: proposal.kind === "unclear" ? proposal.candidates : [],
+    checkMatch: proposal.kind === "unclear" || (proposal.kind === "existing" && proposal.needsReview),
     groupTitle: knownGroup?.groupTitle ?? row.groupTitle ?? match?.groupTitle ?? "",
-    selected: Boolean(match && !row.needsReview && !price && row.currency &&
-      (!row.groupTitle || normalizedLabel(row.groupTitle) === normalizedLabel(match.groupTitle))),
+    selected: false,
     price: asText(row.price), priceMax: asText(row.priceMax), priceFrom: row.priceFrom, currency: row.currency ?? "",
-    duration: row.durationMin == null ? "" : String(row.durationMin), bookableOnline: false,
+    duration, bookableOnline: proposal.kind === "new" && !!duration && !row.needsReview,
   };
+  review.selected = !row.needsReview && !review.checkMatch && !reviewError(review);
+  return review;
+}
+
+function sourceKey(source: ExtractedPriceRow) {
+  return JSON.stringify([
+    normalizedLabel(source.name), normalizedLabel(source.groupTitle ?? ""), source.price, source.priceMax,
+    source.priceFrom, source.currency,
+  ]);
 }
 
 async function preparePhoto(file: File): Promise<File> {
@@ -69,23 +91,33 @@ async function preparePhoto(file: File): Promise<File> {
   }
 }
 
-function toImportRow(row: ReviewRow): ImportPriceList["rows"][number] | null {
-  const { existing } = row;
+function reviewError(row: ReviewRow): string | null {
+  if (!row.target || (!row.existing && row.target !== NEW_SERVICE)) return "Избери съществуваща услуга или „Създай нова услуга“.";
+  if (row.groupTitle.trim().length < 2) return "Въведи група.";
+  if (!row.existing && row.name.trim().length < 2) return "Въведи име на услугата.";
   const price = parsePriceText(row.price);
   const priceMax = parsePriceText(row.priceMax);
-  if (!row.target || (!existing && row.target !== NEW_SERVICE) || row.groupTitle.trim().length < 2 ||
-      (row.target === NEW_SERVICE && row.name.trim().length < 2) ||
-      price == null || (row.priceMax.trim() && priceMax == null) || validatePrice(price, priceMax) ||
-      (row.currency !== "€" && row.currency !== "лв")) return null;
+  if (price == null) return "Въведи валидна цена.";
+  if (row.priceMax.trim() && priceMax == null) return "Въведи валидна максимална цена.";
+  const priceError = validatePrice(price, priceMax);
+  if (priceError) return priceError;
+  if (row.currency !== "€" && row.currency !== "лв") return "Избери валута.";
+  if (!row.existing && row.bookableOnline && !row.duration.trim()) return "Въведи времетраене, за да покажеш услугата на сайта.";
+  if (!row.existing && row.duration.trim()) return timingError(Number(row.duration));
+  return null;
+}
+
+function toImportRow(row: ReviewRow): ImportPriceList["rows"][number] {
+  const { existing } = row;
   return {
     name: existing?.name ?? row.name,
     groupTitle: row.groupTitle,
-    price,
-    priceMax,
+    price: parsePriceText(row.price)!,
+    priceMax: parsePriceText(row.priceMax),
     priceFrom: row.priceFrom,
-    currency: row.currency,
+    currency: row.currency === "лв" ? "лв" : "€",
     existing: existing ?? null,
-    durationMin: row.duration.trim() ? Number(row.duration) : null,
+    durationMin: !existing && row.duration.trim() ? Number(row.duration) : null,
     bookableOnline: row.bookableOnline,
   };
 }
@@ -117,7 +149,17 @@ export function PriceListImport({ categoryId, items, groups }: {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [archiveIds, setArchiveIds] = useState<string[]>([]);
+  const [importedIds, setImportedIds] = useState<string[]>([]);
   const selectedCount = rows.filter((row) => row.selected).length;
+  const alreadyOnList = new Set([
+    ...importedIds,
+    ...rows.flatMap((row) => [...row.candidateIds, ...(row.existing ? [row.existing.id] : [])]),
+  ]);
+  const missing = photos.length === 0
+    ? items.filter((item) => item.bookableOnline && !alreadyOnList.has(item.id))
+    : [];
+  const archive = missing.filter((item) => archiveIds.includes(item.id));
   const change = (index: number, patch: Partial<ReviewRow>) => {
     setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
   };
@@ -126,11 +168,12 @@ export function PriceListImport({ categoryId, items, groups }: {
     if (!photos.length || busy) return;
     setError("");
     setSuccess("");
+    setArchiveIds([]);
     const nextRows = [...rows];
     const nextNotes = [...notes];
     const failed: File[] = [];
     const reviewedPhotos: File[] = [];
-    const seen = new Set(rows.map((row) => JSON.stringify(row.source)));
+    const seen = new Set(rows.map((row) => sourceKey(row.source)));
     for (const [index, photo] of photos.entries()) {
       setBusy("Разчитане на снимка " + (index + 1) + " от " + photos.length + "…");
       try {
@@ -146,8 +189,14 @@ export function PriceListImport({ categoryId, items, groups }: {
         nextNotes.push(...result.data.notes.map((note) => photo.name + " · " + note));
         if (!result.data.rows.length) nextNotes.push(photo.name + " · Няма разчетени услуги.");
         for (const row of result.data.rows) {
-          const key = JSON.stringify(row);
-          if (!seen.has(key)) nextRows.push(reviewRow(row, photo.name, items));
+          const key = sourceKey(row);
+          if (seen.has(key)) continue;
+          const review = reviewRow(row, photo.name, items);
+          if (review.existing && nextRows.some((previous) => previous.existing?.id === review.existing?.id)) {
+            review.selected = false;
+            review.checkMatch = true;
+          }
+          nextRows.push(review);
           seen.add(key);
         }
       } catch {
@@ -165,31 +214,38 @@ export function PriceListImport({ categoryId, items, groups }: {
   async function saveSelected() {
     if (busy) return;
     const pending = rows.filter((row) => row.selected);
-    if (!pending.length || pending.length > PRICE_LIST_ROW_LIMIT) {
-      setError("Избери между 1 и " + PRICE_LIST_ROW_LIMIT + " реда за запис.");
+    if (!pending.length && !archive.length) return;
+    if (pending.length > PRICE_LIST_ROW_LIMIT) {
+      setError("Избери най-много " + PRICE_LIST_ROW_LIMIT + " реда за запис.");
+      return;
+    }
+    if (archive.length > PRICE_LIST_ROW_LIMIT) {
+      setError("Избери най-много " + PRICE_LIST_ROW_LIMIT + " услуги за скриване наведнъж.");
       return;
     }
     const payload = [];
     for (const row of pending) {
-      const input = toImportRow(row);
-      if (!input) {
-        setError(row.source.name + " · Провери услугата, групата, цената и валутата.");
+      const invalid = reviewError(row);
+      if (invalid) {
+        setError(row.source.name + " · " + invalid);
         return;
       }
-      payload.push(input);
+      payload.push(toImportRow(row));
     }
 
     setBusy("Записване…");
     setError("");
     setSuccess("");
     try {
-      const result = await savePriceList({ categoryId, rows: payload });
+      const result = await savePriceList({ categoryId, rows: payload, archive });
       if (!result.ok) {
         setError(result.error);
         return;
       }
       setRows((current) => current.filter((row) => !row.selected));
-      setSuccess("Записани услуги: " + result.saved + ".");
+      setImportedIds((current) => [...current, ...result.savedIds]);
+      setArchiveIds([]);
+      setSuccess("Записани услуги: " + result.saved + (result.archived ? ". Скрити услуги: " + result.archived : "") + ".");
     } catch {
       setError("Записването прекъсна. Провери каталога преди повторен запис.");
     } finally {
@@ -228,12 +284,12 @@ export function PriceListImport({ categoryId, items, groups }: {
           {notes.map((note, i) => <li key={i}>{note}</li>)}
         </ul>}
 
-        {rows.length > 0 && (
+        {(rows.length > 0 || importedIds.length > 0) && (
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-medium">Разчетени услуги ({rows.length})</h3>
               <Button type="button" variant="ghost" size="sm" disabled={!!busy}
-                onClick={() => { setRows([]); setSources([]); setNotes([]); setError(""); setSuccess(""); }}>Изчисти прегледа</Button>
+                onClick={() => { setRows([]); setSources([]); setNotes([]); setArchiveIds([]); setImportedIds([]); setError(""); setSuccess(""); }}>Изчисти прегледа</Button>
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>Снимки за сверяване</span>
@@ -244,8 +300,8 @@ export function PriceListImport({ categoryId, items, groups }: {
             <fieldset disabled={!!busy} className="grid gap-3">
               {rows.map((row, index) => {
                 const item = row.existing;
-                const candidate = toImportRow(row);
-                const newPrice = candidate && formatServicePrice(euroPrice(candidate));
+                const invalid = reviewError(row);
+                const newPrice = !invalid && formatServicePrice(euroPrice(toImportRow(row)));
                 return (
                   <div key={index} className="grid gap-3 rounded-xl border p-3 sm:p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -256,14 +312,18 @@ export function PriceListImport({ categoryId, items, groups }: {
                           {[row.sourceFile, row.source.groupTitle].filter(Boolean).join(" · ")}
                         </span></span>
                       </label>
-                      {row.source.needsReview && <span className="text-xs font-medium text-destructive">Провери по снимката</span>}
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {row.source.needsReview ? "Провери по снимката" : row.checkMatch ? "Провери съвпадението" :
+                          row.target === NEW_SERVICE ? "Нова услуга" : "Обновяване на услуга"}
+                      </span>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       <label className="grid gap-1 text-xs">Услуга в каталога
                         <select className={selectClass} value={row.target} onChange={(event) => {
                           const target = event.target.value;
                           const match = items.find((option) => option.id === target);
-                          change(index, { target, existing: match, selected: Boolean(target),
+                          change(index, { target, existing: match, checkMatch: !target, selected: Boolean(target),
+                            bookableOnline: target === NEW_SERVICE && !!row.duration && !timingError(Number(row.duration)),
                             groupTitle: row.source.groupTitle ? row.groupTitle : match?.groupTitle ?? row.groupTitle });
                         }}>
                           <option value="">Избери съвпадение или нова услуга</option>
@@ -297,6 +357,12 @@ export function PriceListImport({ categoryId, items, groups }: {
                       {item && <span className="text-muted-foreground">Текуща · {formatServicePrice(item)}</span>}
                       {newPrice && <strong>За запис · {newPrice}</strong>}
                     </div>
+                    {row.selected && invalid && <p className="text-xs text-destructive">{invalid}</p>}
+                    {item?.bookableOnline === false && <label className="inline-flex items-center gap-2 text-xs">
+                      <input type="checkbox" checked={row.bookableOnline}
+                        onChange={(e) => change(index, { bookableOnline: e.target.checked })} />
+                      Покажи скритата услуга отново на сайта
+                    </label>}
                     {row.target === NEW_SERVICE && <div className="grid gap-2 sm:grid-cols-2">
                       <label className="grid gap-1 text-xs">Име на новата услуга
                         <Input value={row.name} maxLength={240} onChange={(e) => change(index, { name: e.target.value })} />
@@ -309,11 +375,44 @@ export function PriceListImport({ categoryId, items, groups }: {
                         <input type="checkbox" checked={row.bookableOnline} onChange={(e) => change(index, { bookableOnline: e.target.checked })} />
                         Покажи в сайта и в онлайн записването
                       </label>
+                      {!row.bookableOnline && <p className="text-xs text-muted-foreground sm:col-span-2">
+                        Новата услуга ще се запази скрита. За да я покажеш, въведи времетраене и включи отметката.
+                      </p>}
                     </div>}
                   </div>
                 );
               })}
             </fieldset>
+            {missing.length > 0 && (
+              <details className="rounded-xl border p-3 sm:p-4">
+                <summary className="cursor-pointer text-sm font-medium">
+                  Услуги извън новия ценоразпис ({missing.length})
+                </summary>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Отбележи услугите, които да скриеш от сайта и онлайн записването. Можеш да ги върнеш от редакцията на услугата.
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={!!busy}
+                    onClick={() => setArchiveIds(missing.map((item) => item.id))}>Отбележи всички за скриване</Button>
+                  {archive.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={!!busy}
+                    onClick={() => setArchiveIds([])}>Изчисти отбелязаните</Button>}
+                </div>
+                <fieldset disabled={!!busy} className="mt-2 grid divide-y">
+                  {missing.map((item) => (
+                    <label key={item.id} className="flex items-start gap-2 py-2 text-sm">
+                      <input type="checkbox" className="mt-1 accent-foreground" checked={archiveIds.includes(item.id)}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setArchiveIds((current) => checked ? [...current, item.id] : current.filter((id) => id !== item.id));
+                        }} />
+                      <span>{item.name}<span className="block text-xs text-muted-foreground">
+                        {item.groupTitle} · {formatServicePrice(item)}
+                      </span></span>
+                    </label>
+                  ))}
+                </fieldset>
+              </details>
+            )}
           </div>
         )}
 
@@ -323,9 +422,13 @@ export function PriceListImport({ categoryId, items, groups }: {
             {error && <span className="text-destructive">{error}</span>}
             {success && <span>{success}</span>}
           </div>
-          {rows.length > 0 && <Button type="button" onClick={saveSelected} disabled={!!busy || !selectedCount}>
-            Запази избраните ({selectedCount})
-          </Button>}
+          {(rows.length > 0 || archive.length > 0) && (
+            <Button type="button" onClick={saveSelected} disabled={!!busy || (!selectedCount && !archive.length)}>
+              {archive.length
+                ? (selectedCount ? "Запази " + selectedCount + " и скрий " + archive.length : "Скрий избраните (" + archive.length + ")")
+                : "Запази избраните (" + selectedCount + ")"}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
