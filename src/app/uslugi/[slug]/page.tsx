@@ -29,14 +29,9 @@ interface ServiceDetailParams {
   params: Promise<{ slug: string }>;
 }
 
-export async function generateStaticParams() {
-  // DB може да липсва на build-time (Vercel preview без DATABASE_URL) → on-demand.
-  try {
-    const cats = await getServiceCatalog();
-    return cats.map((c) => ({ slug: c.slug }));
-  } catch {
-    return [];
-  }
+export function generateStaticParams() {
+  // Категориите се кешират при първо отваряне с актуални данни от каталога.
+  return [];
 }
 
 export async function generateMetadata({ params }: ServiceDetailParams): Promise<Metadata> {
