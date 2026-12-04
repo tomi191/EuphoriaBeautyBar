@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Calendar, ChevronRight, Phone } from "lucide-react";
+import { ArrowDown, ArrowRight, Calendar, ChevronRight, Phone } from "lucide-react";
+import { CatalogNavigation } from "@/components/service/catalog-navigation";
 import { PricingTable } from "@/components/service/pricing-table";
 import { Reveal } from "@/components/reactbits/reveal";
 import { BlurText } from "@/components/reactbits/blur-text";
@@ -67,17 +68,20 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
   const otherCategories = allCategories.filter((c) => c.slug !== category.slug);
   const promos = await loadRunningCampaigns().catch(() => []);
 
-  // Прави anchor IDs за всяка група
-  const groupSections = category.groups.map((g) => ({
-    id: `g-${slugify(g.title)}`,
-    label: g.title,
-    items: g.items,
-  }));
+  const groupIds = new Set<string>();
+  const groupSections = category.groups.map((group) => {
+    const baseId = `g-${slugify(group.title) || "grupa"}`;
+    let id = baseId;
+    for (let suffix = 2; groupIds.has(id); suffix++) id = `${baseId}-${suffix}`;
+    groupIds.add(id);
+    return { id, label: group.title, items: group.items };
+  });
 
   const prices = category.groups.flatMap((g) => g.items.map((i) => i.price));
-  const lowPrice = Math.min(...prices);
-  const highPrice = Math.max(...prices);
   const priceCurrency = category.groups[0]?.items[0]?.currency === "€" ? "EUR" : "BGN";
+  const offerRange = prices.length > 0
+    ? { lowPrice: Math.min(...prices), highPrice: Math.max(...prices), priceCurrency }
+    : undefined;
 
   // Хъбът на фризьорските услуги: жива цена за подстригване като първи въпрос (AEO).
   const isHairHub = category.slug === "frizorski-uslugi";
@@ -149,6 +153,9 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
                 {answer ?? category.tagline}
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
+                <Button asChild size="lg" variant="outline" className="h-12 rounded-full border-foreground/30 bg-background/60 px-6 backdrop-blur">
+                  <a href="#ceni">Виж услугите и цените <ArrowDown className="size-4" aria-hidden="true" /></a>
+                </Button>
                 <Button asChild size="lg" className="h-12 rounded-full bg-foreground px-8 text-background hover:bg-primary">
                   <Link href="/zapazi-chas">
                     <Calendar className="size-4" /> Запиши час
@@ -160,6 +167,40 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
                   </a>
                 </Button>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="ceni" aria-labelledby="catalog-title" tabIndex={-1} className="scroll-mt-20 border-t border-border/40 py-10 md:py-14 lg:py-20">
+        <div className="mx-auto max-w-7xl px-4 lg:px-10">
+          <h2 id="catalog-title" className="mb-6 font-display text-3xl font-medium md:mb-8 md:text-4xl">Услуги и цени</h2>
+          <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[19rem_minmax(0,1fr)] xl:gap-14">
+            <CatalogNavigation
+              categories={allCategories.map(({ title, slug }) => ({ title, slug }))}
+              currentSlug={category.slug}
+              groups={groupSections.map(({ id, label }) => ({ id, label }))}
+            />
+            <div className="min-w-0 space-y-12 lg:space-y-16">
+              {groupSections.map((group) => (
+                <section key={group.id} id={group.id} aria-labelledby={group.id + "-title"} tabIndex={-1} className="scroll-mt-36 lg:scroll-mt-24">
+                  <header className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border/60 pb-3">
+                    <h3 id={group.id + "-title"} className="min-w-0 break-words font-display text-xl font-medium md:text-2xl">{group.label}</h3>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {group.items.length} {group.items.length === 1 ? "услуга" : "услуги"}
+                    </span>
+                  </header>
+                  <PricingTable groups={[{ title: group.label, items: group.items }]} hideHeader categorySlug={slug} />
+                </section>
+              ))}
+              {groupSections.length === 0 && (
+                <p className="rounded-lg border border-border p-5 text-muted-foreground">
+                  За услуги и цени в тази категория се свържи с нас на{" "}
+                  <a href={`tel:${siteConfig.contact.phone}`} className="font-medium text-foreground underline underline-offset-4">
+                    {siteConfig.contact.phoneFormatted}
+                  </a>.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -182,38 +223,6 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
               </div>
             </Reveal>
           )}
-        </div>
-      </section>
-
-      {/* PRICING — групирано с H2 anchors */}
-      <section className="py-20 lg:py-28">
-        <div className="mx-auto max-w-4xl px-4 lg:px-8">
-          <Reveal>
-            <header className="mb-14 text-center">
-              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.25em] text-foreground/60">
-                Прозрачни цени · {category.shortTitle} · Варна
-              </p>
-              <p className="font-display text-3xl font-medium md:text-4xl">
-                Ценоразпис на {category.title}
-              </p>
-            </header>
-          </Reveal>
-
-          <div className="space-y-20">
-            {groupSections.map((group, gi) => (
-              <Reveal key={group.id} delay={gi * 0.05}>
-                <section id={group.id} className="scroll-mt-24">
-                  <header className="mb-6 flex items-baseline justify-between border-b border-border/60 pb-3">
-                    <h2 className="font-display text-2xl font-medium md:text-3xl">{group.label}</h2>
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                      {group.items.length} услуги
-                    </span>
-                  </header>
-                  <PricingTable groups={[{ title: group.label, items: [...group.items] }]} hideHeader categorySlug={slug} />
-                </section>
-              </Reveal>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -333,7 +342,7 @@ export default async function ServiceDetailPage({ params }: ServiceDetailParams)
             description: category.description,
             url: `${siteConfig.url}/uslugi/${category.slug}`,
             category: category.shortTitle,
-            offers: { lowPrice, highPrice, priceCurrency },
+            offers: offerRange,
             catalog: category.groups.flatMap((g) =>
               g.items.map((i) => ({
                 name: i.name,
