@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   campaignPhase,
+  canEditCampaign,
   checkCampaign,
   discountRanUntil,
   displayPercent,
@@ -248,5 +249,31 @@ describe("«при кого» (решения 9 и 21)", () => {
     expect(whoLabel({ name: "Виолета Иванова", kind: "nails", isOwner: false, hasConsent: true })).toBe("при Виолета");
     expect(whoLabel({ name: "Виолета Иванова", kind: "nails", isOwner: false, hasConsent: false })).toBe("при специалиста по маникюр");
     expect(whoLabel({ name: "Х", kind: "cosmetics", isOwner: false, hasConsent: false })).toBe("при специалиста по козметика");
+  });
+});
+
+describe("редакция на промоция (Вариант Б: админ може предстоящи/течащи, специалист само върнати)", () => {
+  it("canEditCampaign: специалист само returned; админ и отворени (upcoming/running/pending), но не ended/stopped", () => {
+    expect(canEditCampaign({ status: "returned", endsOn: "2026-12-15" }, false, TODAY)).toBe(true);
+    expect(canEditCampaign({ status: "approved", endsOn: "2026-12-15" }, false, TODAY)).toBe(false);
+    expect(canEditCampaign({ status: "pending", endsOn: "2026-12-15" }, false, TODAY)).toBe(false);
+
+    expect(canEditCampaign({ status: "approved", endsOn: "2026-12-15" }, true, TODAY)).toBe(true);
+    expect(canEditCampaign({ status: "pending", endsOn: "2026-12-15" }, true, TODAY)).toBe(true);
+    expect(canEditCampaign({ status: "returned", endsOn: "2026-12-15" }, true, TODAY)).toBe(true);
+    expect(canEditCampaign({ status: "approved", endsOn: "2026-11-20" }, true, TODAY)).toBe(false);
+    expect(canEditCampaign({ status: "stopped", endsOn: "2026-12-15" }, true, TODAY)).toBe(false);
+  });
+
+  it("editingStartedOn: пази оригиналното начало на вече течаща промоция, но не допуска друга минала дата или край в миналото", () => {
+    expect(
+      checkCampaign(input({ startsOn: "2026-11-20", endsOn: "2026-12-05" }), ctx({ editingStartedOn: "2026-11-20" })),
+    ).toEqual([]);
+    expect(
+      texts(input({ startsOn: "2026-11-21", endsOn: "2026-12-05" }), ctx({ editingStartedOn: "2026-11-20" })),
+    ).toEqual(["Началото не може да е в миналото."]);
+    expect(
+      texts(input({ startsOn: "2026-11-20", endsOn: "2026-11-23" }), ctx({ editingStartedOn: "2026-11-20" })),
+    ).toEqual(["Срокът на промоцията мина."]);
   });
 });

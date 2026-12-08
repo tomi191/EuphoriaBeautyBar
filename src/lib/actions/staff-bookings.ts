@@ -17,6 +17,7 @@ import { isValidDateStr, isValidTimeStr } from "@/lib/booking/input-guards";
 import { formatEuro } from "@/lib/booking/price";
 import { sendBookingConfirmation } from "@/lib/email/booking";
 import { siteConfig } from "@/lib/site";
+import { loadScheduleDaysWindow, type ScheduleDayPayload } from "@/lib/staff/schedule-window";
 
 export interface DayScheduleResult {
   open: string | null;
@@ -24,6 +25,13 @@ export interface DayScheduleResult {
   slots: DaySlot[];
   /** Началата «веднага след предишния» (краят на часовете в деня, където услугата се събира). */
   afterPrev?: string[];
+}
+
+/** Леко зареждане на 7-дневен прозорец за графика (при «Скок до дата» извън кешираната седмица). */
+export async function fetchMyScheduleWindow(startDateKey: string): Promise<Record<string, ScheduleDayPayload>> {
+  const { resource } = await requireStaff();
+  if (!isValidDateStr(startDateKey)) return {};
+  return loadScheduleDaysWindow(resource.id, startDateKey, 7);
 }
 
 /** Дневен график за собствения изпълнител (без мин. предизвестие — ръчно записване). */

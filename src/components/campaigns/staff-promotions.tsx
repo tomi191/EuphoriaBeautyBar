@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatEuro } from "@/lib/booking/price";
 import type { CampaignView } from "@/lib/campaigns/core";
-import { CAMPAIGN_TEXT, PHASE_LABEL, returnedLine, shortDay, stopReasonText, type CampaignPhase } from "@/lib/campaigns/rules";
+import { CAMPAIGN_TEXT, PHASE_LABEL, canEditCampaign, returnedLine, shortDay, stopReasonText, type CampaignPhase } from "@/lib/campaigns/rules";
 import { StopCampaignSheet } from "@/components/campaigns/stop-campaign-sheet";
 import { cn } from "@/lib/utils";
 
@@ -126,6 +126,7 @@ function RowDetail({ v, today }: { v: CampaignView; today: string }) {
 }
 
 export function PromotionRow({ v, today, selected }: { v: CampaignView; today: string; selected: boolean }) {
+  const canEdit = canEditCampaign(v, v.isOwner, today);
   return (
     <li
       className={cn(
@@ -149,13 +150,13 @@ export function PromotionRow({ v, today, selected }: { v: CampaignView; today: s
           <RowDetail v={v} today={today} />
         </div>
       </div>
-      {v.phase === "returned" && (
+      {canEdit && (
         <div className="relative z-10 mt-2 hidden justify-end lg:flex">
           <Link
             href={`/staff/promotions/new?edit=${v.id}`}
             className="inline-flex h-11 items-center rounded-full border border-primary px-6 text-[15px] font-medium text-primary transition-colors hover:bg-primary/5"
           >
-            {CAMPAIGN_TEXT.returnedFix}
+            {v.phase === "returned" ? CAMPAIGN_TEXT.returnedFix : CAMPAIGN_TEXT.editShort}
           </Link>
         </div>
       )}
@@ -168,6 +169,7 @@ export function PromotionPanel({ v, today }: { v: CampaignView; today: string })
   const s = v.services[0];
   const n = left(v);
   const canStop = v.phase === "pending" || v.phase === "upcoming" || v.phase === "running";
+  const canEdit = canEditCampaign(v, v.isOwner, today);
   const stats: [number, string][] = [[v.stats.total, "записани часа"]];
   if (v.slots != null) stats.push([n ?? 0, "остават места"], [v.slots, "места общо"]);
   const ways = [`сайт ${v.stats.site}`, `приложение ${v.stats.app}`, `телефон ${v.stats.phone}`].join(" · ");
@@ -236,15 +238,27 @@ export function PromotionPanel({ v, today }: { v: CampaignView; today: string })
         <p className="mt-4 hidden border-b border-border pb-8 text-[1.75rem] lg:block">{CAMPAIGN_TEXT.firstVisit}</p>
       )}
 
-      {canStop && (
-        <div className="mt-8 border-t border-border pt-8 lg:border-0 lg:pt-0">
-          <StopCampaignSheet id={v.id} title={campaignTitle(v)} as="staff" />
-          <p className="mt-3 text-center text-[15px] text-muted-foreground lg:text-xl">
-            <span className="lg:hidden">{CAMPAIGN_TEXT.stopKeepsPrice}</span>
-            <span className="hidden lg:inline">{CAMPAIGN_TEXT.stopText}</span>
-          </p>
+      {(canEdit && v.phase !== "returned") || canStop ? (
+        <div className="mt-8 space-y-3 border-t border-border pt-8 lg:border-0 lg:pt-0">
+          {canEdit && v.phase !== "returned" && (
+            <Link
+              href={`/staff/promotions/new?edit=${v.id}`}
+              className="inline-flex h-14 w-full items-center justify-center rounded-full bg-primary text-lg font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              {CAMPAIGN_TEXT.editButton}
+            </Link>
+          )}
+          {canStop && (
+            <div>
+              <StopCampaignSheet id={v.id} title={campaignTitle(v)} as="staff" />
+              <p className="mt-3 text-center text-[15px] text-muted-foreground lg:text-xl">
+                <span className="lg:hidden">{CAMPAIGN_TEXT.stopKeepsPrice}</span>
+                <span className="hidden lg:inline">{CAMPAIGN_TEXT.stopText}</span>
+              </p>
+            </div>
+          )}
         </div>
-      )}
+      ) : null}
     </section>
   );
 }

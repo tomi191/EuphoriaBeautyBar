@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requireStaff } from "@/lib/actions/auth-guard";
-import { checkDraftCore, whoFor } from "@/lib/campaigns/core";
-import type { CampaignInput } from "@/lib/campaigns/rules";
+import { checkDraftCore, todaySofia, whoFor } from "@/lib/campaigns/core";
+import { canEditCampaign, type CampaignInput } from "@/lib/campaigns/rules";
 import { db } from "@/lib/db";
 import { StaffShell } from "@/components/staff/staff-shell";
 import { loadStaffDots } from "@/lib/admin/popalni";
@@ -14,15 +14,17 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Формата на 5 стъпки (№11, кадри A-форма-390, приложение-промоции-390, приложение-кампания-390). ?edit=<id>: върната. */
+/** Формата на 5 стъпки (№11). ?edit=<id>: върната промоция, или отворена (предстояща/течаща) на админ. */
 export default async function NewPromotionPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
   const { resource } = await requireStaff();
   const { edit } = await searchParams;
+  const who = await whoFor(resource);
+  const today = todaySofia();
 
   let initial: CampaignInput | null = null;
   if (edit) {
     const c = await db.query.campaigns.findFirst({ where: (x, { eq }) => eq(x.id, edit) });
-    if (c && c.resourceId === resource.id && c.status === "returned") {
+    if (c && c.resourceId === resource.id && canEditCampaign(c, who.isOwner, today)) {
       const svc = await db.query.campaignServices.findMany({ where: (s, { eq }) => eq(s.campaignId, c.id) });
       initial = {
         kind: c.kind,
@@ -49,7 +51,8 @@ export default async function NewPromotionPage({ searchParams }: { searchParams:
     slots: null,
     firstVisitOnly: false,
   };
-  const [who, draft] = await Promise.all([whoFor(resource), checkDraftCore(resource, empty)]);
+  const editId = initial ? edit : undefined;
+  const draft = await checkDraftCore(resource, initial ?? empty, editId);
   const services = draft.services.filter((s) => s.offered);
 
   return (
@@ -61,7 +64,7 @@ export default async function NewPromotionPage({ searchParams }: { searchParams:
         isOwner={who.isOwner}
         showConsentLine={!who.isOwner && !who.hasConsent}
         initial={initial ?? empty}
-        editId={initial ? edit : undefined}
+        editId={editId}
       />
     </StaffShell>
   );
