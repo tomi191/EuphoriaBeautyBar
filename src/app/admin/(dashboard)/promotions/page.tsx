@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { loadCampaignViews, todaySofia, type CampaignView } from "@/lib/campaigns/core";
-import { PHASE_LABEL, checkPassedLine, returnedLine, shortDay, stopReasonText, type CampaignPhase } from "@/lib/campaigns/rules";
+import { CAMPAIGN_TEXT, PHASE_LABEL, canEditCampaign, checkPassedLine, returnedLine, shortDay, stopReasonText, type CampaignPhase } from "@/lib/campaigns/rules";
 import { AdminCampaignCard } from "@/components/campaigns/admin-campaign-card";
 import { StopCampaignSheet } from "@/components/campaigns/stop-campaign-sheet";
 
@@ -59,7 +59,17 @@ export default async function AdminPromotionsPage({ searchParams }: { searchPara
               <p className="text-[17px] leading-snug lg:text-xl">{parts.join(" · ")}</p>
               {history && <p className="text-[15px] text-muted-foreground">{history}</p>}
             </div>
-            {stop && <StopCampaignSheet id={v.id} title={title} as="admin" compact />}
+            <div className="flex shrink-0 items-center gap-2">
+              {stop && v.isOwner && canEditCampaign(v, true, today) && (
+                <Link
+                  href={`/staff/promotions/new?edit=${v.id}`}
+                  className="inline-flex h-10 items-center rounded-full border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:border-foreground/40"
+                >
+                  {CAMPAIGN_TEXT.editShort}
+                </Link>
+              )}
+              {stop && <StopCampaignSheet id={v.id} title={title} as="admin" compact />}
+            </div>
           </li>
         );
       })}

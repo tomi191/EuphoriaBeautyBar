@@ -26,7 +26,15 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 
 // Wrapper около дневния изглед: при 2+ знака в search полето резултатите
 // заместват children (дневния timeline), за да няма безкраен скрол.
-export function ScheduleSearch({ upcoming, children }: { upcoming: UpcomingBooking[]; children: React.ReactNode }) {
+export function ScheduleSearch({
+  upcoming,
+  onSelectDate,
+  children,
+}: {
+  upcoming: UpcomingBooking[];
+  onSelectDate?: (dateKey: string) => void;
+  children: React.ReactNode;
+}) {
   const [query, setQuery] = React.useState("");
   const q = query.trim().toLowerCase();
   const active = q.length >= 2;
@@ -88,11 +96,18 @@ export function ScheduleSearch({ upcoming, children }: { upcoming: UpcomingBooki
               {results.map((b) => {
                 const start = new Date(b.startAtISO);
                 const st = STATUS[b.status] ?? STATUS.pending;
+                const targetKey = dateKeyFmt.format(start);
                 return (
                   <Link
                     key={b.id}
-                    href={`/staff?date=${dateKeyFmt.format(start)}`}
-                    onClick={() => setQuery("")}
+                    href={`/staff?date=${targetKey}`}
+                    onClick={(e) => {
+                      setQuery("");
+                      if (onSelectDate) {
+                        e.preventDefault();
+                        onSelectDate(targetKey);
+                      }
+                    }}
                     className="flex items-center gap-3 rounded-2xl border border-border bg-background px-3 py-2 transition-colors hover:border-foreground/40"
                   >
                     <div className="w-16 shrink-0">

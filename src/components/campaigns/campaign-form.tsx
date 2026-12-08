@@ -152,6 +152,7 @@ export function CampaignForm({
         return;
       }
       if (r.status === "approved") {
+        if (editId) toast.success(CAMPAIGN_TEXT.savedToast);
         router.push(`/staff/promotions?id=${r.id}`);
         return;
       }
@@ -230,7 +231,11 @@ export function CampaignForm({
     <div ref={topRef} className="scroll-mt-16">
       <div className="-ml-1 -mt-3 flex h-12 items-center gap-6 px-1">
         {step === 0 ? (
-          <Link href="/staff/promotions" aria-label={CAMPAIGN_TEXT.sectionName} className="grid size-11 place-items-center -ml-3">
+          <Link
+            href={editId ? `/staff/promotions?id=${editId}` : "/staff/promotions"}
+            aria-label={CAMPAIGN_TEXT.sectionName}
+            className="grid size-11 place-items-center -ml-3"
+          >
             <ArrowLeft className="size-6" strokeWidth={1.7} aria-hidden />
           </Link>
         ) : (
@@ -238,7 +243,7 @@ export function CampaignForm({
             <ArrowLeft className="size-6" strokeWidth={1.7} aria-hidden />
           </button>
         )}
-        <h1 className="font-display text-[22px] font-medium">{CAMPAIGN_TEXT.newButton}</h1>
+        <h1 className="font-display text-[22px] font-medium">{editId ? CAMPAIGN_TEXT.editTitle : CAMPAIGN_TEXT.newButton}</h1>
       </div>
 
       {step < 4 && (
@@ -534,7 +539,7 @@ export function CampaignForm({
                 <input
                   id={htmlId}
                   type="date"
-                  min={today}
+                  min={htmlId === "cmp-from" && initial.startsOn && initial.startsOn < today ? initial.startsOn : today}
                   value={value}
                   onChange={(e) => set(e.target.value)}
                   className={cn(inputCls, "mt-1 px-3 text-[18px]")}
@@ -563,7 +568,7 @@ export function CampaignForm({
           </p>
           <button type="button" onClick={send} disabled={busy} className={cn(primaryBtn, "mt-3")}>
             {busy && <Loader2 className="size-5 animate-spin" aria-hidden />}
-            {isOwner ? CAMPAIGN_TEXT.launchOwn : CAMPAIGN_TEXT.sendForApproval}
+            {isOwner && editId ? CAMPAIGN_TEXT.saveEdit : isOwner ? CAMPAIGN_TEXT.launchOwn : CAMPAIGN_TEXT.sendForApproval}
           </button>
           <button
             type="button"

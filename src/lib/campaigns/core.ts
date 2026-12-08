@@ -24,6 +24,7 @@ import {
   STOP_REASONS,
   addDays,
   campaignPhase,
+  canEditCampaign,
   checkCampaign,
   checkPassedLine,
   diffDays,
@@ -167,7 +168,7 @@ export async function lockedServiceIds(resourceId: string): Promise<Map<string, 
 export async function gatherContext(
   resourceId: string,
   input: Pick<CampaignInput, "kind" | "serviceItemIds" | "startsOn" | "endsOn">,
-  opts: { excludeCampaignId?: string; forApproval?: boolean; allServices?: boolean } = {},
+  opts: { excludeCampaignId?: string; forApproval?: boolean; allServices?: boolean; editingStartedOn?: string } = {},
 ): Promise<CheckContext> {
   const today = todaySofia();
   const [offered, all] = await Promise.all([myOfferedServices(resourceId), campaignsOf(resourceId)]);
@@ -215,7 +216,15 @@ export async function gatherContext(
     /^\d{4}-\d{2}-\d{2}$/.test(input.startsOn) && /^\d{4}-\d{2}-\d{2}$/.test(input.endsOn)
       ? await hasWorkDay(resourceId, input.startsOn, input.endsOn)
       : false;
-  return { today, services, pendingCount, activeCount, hasWorkDay: workDay, forApproval: opts.forApproval };
+  return {
+    today,
+    services,
+    pendingCount,
+    activeCount,
+    hasWorkDay: workDay,
+    forApproval: opts.forApproval,
+    editingStartedOn: opts.editingStartedOn,
+  };
 }
 
 // ── Записът ──
@@ -254,16 +263,20 @@ export async function submitCampaignCore(
 ): Promise<{ ok: true; id: string; status: CampaignStatus } | Fail> {
   const input = normalizeInput(rawInput);
   const who = await whoFor(resource);
+  const today = todaySofia();
+  let existing: CampaignRow | undefined;
   if (campaignId) {
-    const existing = await db.query.campaigns.findFirst({ where: (c, { eq: e }) => e(c.id, campaignId) });
+    existing = await db.query.campaigns.findFirst({ where: (c, { eq: e }) => e(c.id, campaignId) });
     if (!existing || existing.resourceId !== resource.id) return fail("Промоцията не е намерена.");
-    if (existing.status !== "returned") return fail(CAMPAIGN_TEXT.noEdit);
+    if (!canEditCampaign(existing, who.isOwner, today)) return fail(CAMPAIGN_TEXT.noEdit);
   }
+  const editingStartedOn =
+    existing && existing.status === "approved" && existing.startsOn < today ? existing.startsOn : undefined;
 
   const id = campaignId ?? nanoid();
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"campaign:" + resource.id}))`);
-    const ctx = await gatherContext(resource.id, input, { excludeCampaignId: id });
+    const ctx = await gatherContext(resource.id, input, { excludeCampaignId: id, editingStartedOn });
     const problems = checkCampaign(input, ctx);
     if (problems.length) return fail(problems[0].text, problems);
 
@@ -279,12 +292,12 @@ export async function submitCampaignCore(
       slots: input.slots,
       firstVisitOnly: input.firstVisitOnly,
       status,
-      submittedAt: now,
+      submittedAt: existing?.submittedAt ?? now,
       returnReason: null,
       returnNote: null,
       returnedAt: null,
-      approvedBy: who.isOwner ? "self" : null,
-      approvedAt: who.isOwner ? now : null,
+      approvedBy: existing?.approvedBy ?? (who.isOwner ? "self" : null),
+      approvedAt: existing?.approvedAt ?? (who.isOwner ? now : null),
       updatedAt: now,
     };
     if (campaignId) {
@@ -320,7 +333,21 @@ export async function submitCampaignCore(
 /** Само проверката (за стъпките във формата): същите правила, без запис. */
 export async function checkDraftCore(resource: Resource, rawInput: CampaignInput, campaignId?: string) {
   const input = normalizeInput(rawInput);
-  const ctx = await gatherContext(resource.id, input, { excludeCampaignId: campaignId, allServices: true });
+  let editingStartedOn: string | undefined;
+  if (campaignId) {
+    const existing = await db.query.campaigns.findFirst({
+      where: (c, { eq: e }) => e(c.id, campaignId),
+      columns: { resourceId: true, status: true, startsOn: true },
+    });
+    if (existing && existing.resourceId === resource.id && existing.status === "approved" && existing.startsOn < todaySofia()) {
+      editingStartedOn = existing.startsOn;
+    }
+  }
+  const ctx = await gatherContext(resource.id, input, {
+    excludeCampaignId: campaignId,
+    allServices: true,
+    editingStartedOn,
+  });
   const problems = checkCampaign(input, ctx);
   return { problems, services: ctx.services, today: ctx.today };
 }

@@ -73,6 +73,22 @@ export const isOpen = (c: { status: CampaignStatus; endsOn: string }, today: str
   (c.status === "pending" || c.status === "approved") && today <= c.endsOn;
 
 /**
+ * Кой може да редактира промоция:
+ * - всеки специалист може да поправи върната (`returned`);
+ * - собственикът/админът може да редактира и своите отворени (`pending`, `upcoming`, `running`),
+ *   с повторна проверка на ценовите и датовите правила при запис.
+ */
+export function canEditCampaign(
+  c: { status: CampaignStatus; endsOn: string },
+  isOwner: boolean,
+  today: string,
+): boolean {
+  if (c.status === "returned") return true;
+  if (isOwner && isOpen(c, today)) return true;
+  return false;
+}
+
+/**
  * Последният ден, в който намалението е текло (за паузата от 30 дни): краят, или денят на спирането, ако е
  * спряна, докато тече. null = не е текла (чакаща, върната, спряна преди началото).
  */
@@ -114,6 +130,11 @@ export const CAMPAIGN_TEXT = {
   empty: "Още нямаш промоции.",
   emptyHint: "Пусни първата за услуга, която искаш да запълниш.",
   newButton: "Нова промоция",
+  editTitle: "Редакция на промоция",
+  editButton: "Редактирай промоцията",
+  editShort: "Редактирай",
+  saveEdit: "Запази промените",
+  savedToast: "Промоцията е обновена.",
   steps: ["Услуги", "Условия", "Цената", "Датите", "Преглед"] as const,
   servicesHelp: "Избери от 1 до 5 свои услуги с онлайн запис.",
   kinds: { discount: "Намаление", gift: "Подарък" } as const,
@@ -288,6 +309,8 @@ export interface CheckContext {
   hasWorkDay: boolean;
   /** При одобрение: срокът може да е почнал; лимитите не се броят наново. */
   forApproval?: boolean;
+  /** При редакция на вече течаща промоция от админ: оригиналното начало може да остане в миналото. */
+  editingStartedOn?: string;
 }
 
 export const giftTextBad = (g: string) => /\d\s*(€|лв|евро|eur)|стойност|безплат|free/i.test(g);
@@ -408,7 +431,8 @@ export function checkCampaign(input: CampaignInput, ctx: CheckContext): Problem[
   if (!isDateStr(input.startsOn) || !isDateStr(input.endsOn)) {
     out.push({ field: "dates", text: "Избери началото и края." });
   } else {
-    if (!ctx.forApproval && input.startsOn < today) out.push({ field: "dates", text: CAMPAIGN_TEXT.startPast });
+    const keepingStarted = !!ctx.editingStartedOn && input.startsOn === ctx.editingStartedOn;
+    if (!ctx.forApproval && !keepingStarted && input.startsOn < today) out.push({ field: "dates", text: CAMPAIGN_TEXT.startPast });
     if (input.endsOn < input.startsOn) out.push({ field: "dates", text: CAMPAIGN_TEXT.endBeforeStart });
     else if (diffDays(input.startsOn, input.endsOn) + 1 > MAX_DAYS) {
       out.push({
@@ -416,7 +440,7 @@ export function checkCampaign(input: CampaignInput, ctx: CheckContext): Problem[
         text: `Промоцията е най-много 30 дни. Последната дата е ${shortDay(addDays(input.startsOn, MAX_DAYS - 1), today)}.`,
       });
     } else if (!ctx.hasWorkDay) out.push({ field: "dates", text: CAMPAIGN_TEXT.noWorkDay });
-    if (ctx.forApproval && input.endsOn < today) out.push({ field: "dates", text: "Срокът на промоцията мина." });
+    if ((ctx.forApproval || keepingStarted) && input.endsOn < today) out.push({ field: "dates", text: "Срокът на промоцията мина." });
   }
   return out;
 }

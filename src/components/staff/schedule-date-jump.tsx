@@ -14,10 +14,12 @@ import { BookingCalendar } from "@/components/booking/booking-calendar";
 export function ScheduleDateJump({
   selected,
   todayKey,
+  onSelectDate,
   children,
 }: {
   selected: string;
   todayKey: string;
+  onSelectDate?: (dateKey: string) => void;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -46,7 +48,8 @@ export function ScheduleDateJump({
             allowPast
             onChange={(k) => {
               setOpen(false);
-              router.push(k === todayKey ? "/staff" : `/staff?date=${k}`);
+              if (onSelectDate) onSelectDate(k);
+              else router.push(k === todayKey ? "/staff" : `/staff?date=${k}`);
             }}
           />
         </div>
