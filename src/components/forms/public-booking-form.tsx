@@ -18,6 +18,8 @@ import { capitalize, humanDay, onHumanDay } from "@/lib/booking/day-label";
 import { combineServices, formatDurationShort, sumPriceLabel } from "@/lib/booking/selection-summary";
 import { TENANT_LINE, TENANT_ROLE, TENANT_ROLE_SHORT, firstName } from "@/lib/data/tenant-identity";
 import { missingReason } from "@/lib/booking/missing-reason";
+import { CortiGlowNote } from "@/components/partners/corti-glow-note";
+import type { CortiGlowOffer } from "@/lib/partners/lura";
 
 const SALON_PHONE = siteConfig.contact.phone;
 const SALON_PHONE_DISPLAY = siteConfig.contact.phoneFormatted;
@@ -162,12 +164,15 @@ export function PublicBookingForm({
   closedDates,
   promos = [],
   start,
+  cortiGlow,
 }: {
   services: PublicServiceOpt[];
   performers: PerformerOpt[];
   closedDates?: string[];
   promos?: PromoOpt[];
   start?: BookingStart;
+  /** Цената на Corti-Glow от luralab.eu (null = без цена); без проп картата не излиза. */
+  cortiGlow?: CortiGlowOffer | null;
 }) {
   // Пристигане от картата на промоцията: услугата и специалистът са избрани (само ако промоцията още тече).
   const startPromo = promos.find((c) => c.id === start?.promoId) ?? null;
@@ -510,6 +515,7 @@ export function PublicBookingForm({
         <Button asChild variant="outline" className="mt-4 h-11 rounded-full px-6">
           <a href={`/otkazhi-chas/${done.id}`}>Откажи часа</a>
         </Button>
+        {cortiGlow !== undefined && <CortiGlowNote offer={cortiGlow} />}
       </div>
     );
   }

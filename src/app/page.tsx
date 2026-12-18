@@ -8,6 +8,7 @@ import { GiftCardBanner } from "@/components/sections/gift-card-banner";
 import { FeaturedBlog } from "@/components/sections/featured-blog";
 import { FeaturedGallery } from "@/components/sections/featured-gallery";
 import { BrandStory } from "@/components/sections/brand-story";
+import { CortiGlowSection } from "@/components/sections/corti-glow-section";
 import { CtaBooking } from "@/components/sections/cta-booking";
 import { FaqContactSection } from "@/components/sections/faq-contact-section";
 import { LocationMap } from "@/components/sections/location-map";
@@ -55,6 +56,7 @@ export default async function Home() {
       <FeaturedGallery />
       <LineDivider />
       <BrandStory />
+      <CortiGlowSection />
       <ReviewsSplit />
       <GiftCardBanner />
       <div id="blog">
