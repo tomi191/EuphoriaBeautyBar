@@ -10,6 +10,7 @@ import { getReadiness, isReady } from "@/lib/booking/readiness";
 import { adminResourceUserIds, getConsentMap } from "@/lib/data/tenant-consent";
 import { publicIdentity } from "@/lib/data/tenant-identity";
 import { loadRunningCampaigns } from "@/lib/campaigns/public";
+import { getCortiGlowOffer } from "@/lib/partners/lura";
 import {
   PublicBookingForm,
   type PublicServiceOpt,
@@ -31,7 +32,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   // ?promo=&specialist=&usluga= от картата на промоцията; ?usluga= сам от галерията отваря записа с избраната услуга.
   const sp = await searchParams;
   const param = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).slice(0, 40) : null);
-  const [cats, items, activeResources, gallery, offerings, running, images] = await Promise.all([
+  const [cats, items, activeResources, gallery, offerings, running, images, cortiGlow] = await Promise.all([
     db.query.serviceCategories.findMany(),
     db.query.serviceItems.findMany({
       where: (s, { eq }) => eq(s.bookableOnline, true),
@@ -45,6 +46,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
     db.query.resourceServices.findMany({ where: (rs, { eq }) => eq(rs.active, true) }),
     loadRunningCampaigns(),
     getServiceImages(),
+    getCortiGlowOffer(),
   ]);
   // Течащите промоции с онлайн запис и свободни места (№11, част 3). Цената при записа я решава сървърът.
   const promos: PromoOpt[] = running
@@ -160,6 +162,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
             closedDates={closed}
             promos={promos}
             start={{ promoId: param("promo"), specialistId: param("specialist"), serviceId: param("usluga") }}
+            cortiGlow={cortiGlow}
           />
         )}
       </div>
